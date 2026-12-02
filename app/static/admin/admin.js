@@ -64,7 +64,10 @@ async function boot() {
     } catch (e) { $('login-err').textContent = e.message; }
   };
   $('login-go').onclick = go;
-  $('login-pw').onkeydown = $('login-pw2').onkeydown = (e) => e.key === 'Enter' && go();
+  // Note: an on* handler that returns false cancels the key, so never return the comparison.
+  for (const el of [$('login-pw'), $('login-pw2')]) {
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  }
   $('login-pw').focus();
 }
 
