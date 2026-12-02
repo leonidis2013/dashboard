@@ -1,0 +1,130 @@
+# dashboard
+
+A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
+
+**Version 1.0.0**
+
+## What you get
+
+- **Launcher.** A nav rail of apps, each opening in a frame. Apps marked *keep loaded* stay connected so switching is instant; heavy pages like webcams unload when you leave them. If an app goes offline the panel says so, and reloads it automatically when it comes back.
+- **Printer strip.** Shows state, file, progress, ETA, layer and hotend/bed temperatures from Moonraker. Pause, resume and cancel need a press-and-hold. **E-STOP** is always on the rail and works with a single tap.
+- **Home page.** A clock, a printer card, and tiles from Home Assistant: sensor values, plus toggles you can tap.
+- **Idle behavior.** After a set time with no touches the panel goes back to the home page, then turns the screen off. It can also turn off overnight. Any touch wakes it, and that first touch only wakes the screen; it never presses a button.
+- **Pop-up alerts.** Send them from Home Assistant (e.g. "Print finished").
+- **Admin portal** at `http://<panel>:8080/admin`, behind a password: apps, tiles, display, integrations, a live screenshot of the panel, reload / restart browser / reboot, update from GitHub, and backup/restore.
+- **MQTT device in Home Assistant.** A *Page* selector, a *Screen* switch, and *Reload* and *Reboot* buttons.
+
+## Hardware
+
+- Raspberry Pi 5 (4 GB or more) with the official 27 W power supply
+- An HDMI touchscreen with its **own** power supply. Check whether it supports DDC/CI if you want real backlight-off.
+- An NVMe/SSD or a high-endurance SD card (see *Storage* below)
+
+## Install
+
+1. In **Raspberry Pi Imager**, flash **Raspberry Pi OS Lite (64-bit)**. In the Imager settings, set the hostname (e.g. `dashboard`), your user, an SSH key and Wi-Fi.
+2. Boot the Pi, SSH in with the account you made, and run:
+
+   ```bash
+   sudo apt-get update && sudo apt-get install -y git
+   sudo git clone https://github.com/leonidis2013/dashboard /opt/dashboard
+   sudo /opt/dashboard/install.sh
+   sudo reboot
+   ```
+
+   If the repo is private, clone with a GitHub personal access token (`https://<token>@github.com/...`) or a deploy key.
+3. Open `http://dashboard.local:8080/admin` from your computer. On the first visit you choose the admin password. (Or set `ADMIN_PASSWORD` in `docker-compose.yml` before installing.)
+4. In **Integrations**, set the Moonraker URL. Optionally add Home Assistant and MQTT. Then add your apps and tiles.
+
+The installer:
+- installs Cage, Chromium, wlr-randr, wlopm and Docker
+- creates a locked `panel` user that runs the screen
+- installs two services:
+  - `dashboard-hostd` (a root helper)
+  - `dashboard-kiosk` (Cage + Chromium on tty1)
+- starts the `dashboard` container
+
+It's safe to run again.
+
+## Home Assistant setup
+
+- **Allow HA inside a frame.** Add this to `configuration.yaml`, then restart HA:
+  ```yaml
+  http:
+    use_x_frame_options: false
+  ```
+- **No login screen on the panel.** Make a non-admin `panel` user in HA and allow it without a password from the panel's IP only:
+  ```yaml
+  homeassistant:
+    auth_providers:
+      - type: trusted_networks
+        trusted_networks:
+          - 192.168.x.y/32      # the panel's IP
+        trusted_users:
+          192.168.x.y: <panel user id>
+        allow_bypass_login: true
+      - type: homeassistant
+  ```
+  Add `?kiosk` to the HA app URL if you use the kiosk-mode card from HACS.
+- **Tiles.** Create a long-lived token on that same `panel` user and paste it under Integrations.
+- **MQTT.** Use the Mosquitto add-on. The panel appears automatically as a device.
+
+**Pop-up when a print finishes** (example automation action):
+```yaml
+action: mqtt.publish
+data:
+  topic: dashboard/panel1/alert
+  payload: '{"title":"Print finished","message":"The Voron is done.","level":"success","timeout":120}'
+```
+To switch the panel to a page, select an option on the *Page* entity, or publish the app id to `dashboard/panel1/page/set`.
+
+## How it fits together
+
+```
+ Pi 5
+ ├─ dashboard-kiosk  (systemd, user "panel")
+ │    Cage ─ Chromium --kiosk http://127.0.0.1:8080/   (DevTools on 127.0.0.1:9222 only)
+ ├─ dashboard-hostd  (systemd, root, stdlib Python)
+ │    touch idle timer · screen on/off · reboot · restart kiosk · git pull + rebuild
+ │    unix socket /run/dashboard/host.sock
+ └─ docker: dashboard  (host network, named volume dashboard-data)
+      FastAPI: launcher · admin portal · websocket to the screen
+      Moonraker poller · HA poller · app health checks · MQTT bridge · screenshots
+```
+
+- **Idle detection is done by the host helper,** which reads the Pi's input devices directly. Touches inside an embedded site never reach the launcher page, so the browser can't tell when you've touched the screen.
+- **Commands from HA or the portal go through the launcher's own websocket,** so the nav rail never disappears. The browser debugging port is only used for screenshots and hard reloads.
+- **Access control.** The screen itself (`127.0.0.1`) is trusted. Every other device on the network has to log in to the admin portal before it can control anything.
+
+## Storage
+
+Settings live in the Docker named volume `dashboard-data`. **Don't turn on the read-only overlay filesystem** in `raspi-config`: Docker keeps its volumes on the root filesystem, so the overlay would wipe your settings at every reboot. Use an NVMe/SSD or a high-endurance card, and keep a backup from the portal.
+
+## Screen notes
+
+- **Rotation.** Set it under Display. Touch input rotates with it automatically.
+- **Screen off.** The panel uses `wlopm` (Wayland power management) and also blanks itself to black. If your monitor stays lit, set a custom command such as `ddcutil setvcp D6 04` (off) / `ddcutil setvcp D6 01` (on), if the monitor supports DDC/CI. Install it with `sudo apt install ddcutil` and add the `panel` user to the `i2c` group.
+- **Video.** The Pi 5 has no hardware H.264 decoding, so keep the webcam to 720p, or MJPEG at a modest frame rate.
+
+## Updating
+
+Use **Update now** in the portal, or on the Pi run:
+```bash
+cd /opt/dashboard && sudo git pull && sudo ./install.sh
+```
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Black screen after boot | `systemctl status dashboard-kiosk` and `journalctl -u dashboard-kiosk -b` |
+| Portal not loading | `docker ps`, `docker logs dashboard` |
+| "Host helper not running" | `systemctl status dashboard-hostd` |
+| HA page blank in the panel | `use_x_frame_options: false` missing |
+| Taps land in the wrong place | rotation/output setting under Display |
+| Screen won't turn off | custom DDC command (see Screen notes) |
+| Klipper "Timer too close" | make sure the panel is **not** running on the Voron's own Pi |
+
+## License
+
+© Jerod Ulicki

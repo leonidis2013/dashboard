@@ -1,0 +1,291 @@
+// dashboard launcher: nav rail, iframe apps, printer strip, home tiles, alerts, blanking.
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+let cfg = null;
+let state = { page: 'home', screen_on: true, printer: {}, ha: {}, health: {} };
+let ws = null;
+const frames = {}; // app id -> { view, iframe, url }
+
+// ---------------------------------------------------------------- config
+async function loadConfig() {
+  const r = await fetch('/api/launcher', { cache: 'no-store' });
+  cfg = await r.json();
+  buildNav();
+  renderTiles();
+  $('estop').hidden = !cfg.moonraker.enabled;
+  show(state.page, false);
+}
+
+function allPages() {
+  return [{ id: 'home', name: 'Home', icon: 'home' }, ...cfg.apps];
+}
+
+function buildNav() {
+  const box = $('apps');
+  box.innerHTML = '';
+  for (const a of allPages()) {
+    const b = document.createElement('button');
+    b.className = 'app-btn';
+    b.dataset.page = a.id;
+    b.innerHTML = icon(a.icon, a.name) + `<span>${esc(a.name)}</span>`;
+    b.addEventListener('click', () => show(a.id, true));
+    box.appendChild(b);
+  }
+  // Drop frames for apps that were removed or whose URL changed.
+  for (const id of Object.keys(frames)) {
+    const app = cfg.apps.find((a) => a.id === id);
+    if (!app || app.url !== frames[id].url) dropFrame(id);
+  }
+  markHealth();
+}
+
+// ---------------------------------------------------------------- pages
+function ensureFrame(app) {
+  if (frames[app.id]) return frames[app.id];
+  const view = document.createElement('div');
+  view.className = 'view';
+  const iframe = document.createElement('iframe');
+  iframe.src = app.url;
+  iframe.allow = 'fullscreen; autoplay; clipboard-read; clipboard-write';
+  const off = document.createElement('div');
+  off.className = 'offline';
+  off.hidden = true;
+  off.innerHTML = `<b>${esc(app.name)} is offline</b><span>Retrying automatically…</span>`;
+  view.append(iframe, off);
+  $('views').appendChild(view);
+  frames[app.id] = { view, iframe, url: app.url, off };
+  applyHealth(app.id);
+  return frames[app.id];
+}
+
+function dropFrame(id) {
+  const f = frames[id];
+  if (!f) return;
+  f.iframe.src = 'about:blank';
+  f.view.remove();
+  delete frames[id];
+}
+
+function show(page, fromUser) {
+  if (!cfg) return;
+  const pages = allPages();
+  if (!pages.some((p) => p.id === page)) page = 'home';
+  const prev = state.page;
+  state.page = page;
+
+  $('view-home').classList.toggle('active', page === 'home');
+  for (const app of cfg.apps) {
+    if (app.id === page) ensureFrame(app);
+    const f = frames[app.id];
+    if (!f) continue;
+    f.view.classList.toggle('active', app.id === page);
+    // Heavy apps (webcams) are unloaded when you leave them.
+    if (app.id !== page && app.id === prev && !app.keep_loaded) dropFrame(app.id);
+  }
+  document.querySelectorAll('.app-btn').forEach((b) =>
+    b.classList.toggle('active', b.dataset.page === page));
+  if (fromUser) sendWs({ type: 'page', page });
+}
+
+// ---------------------------------------------------------------- health
+function applyHealth(id) {
+  const f = frames[id];
+  if (!f) return;
+  const ok = state.health[id] !== false;
+  const wasDown = !f.off.hidden;
+  f.off.hidden = ok;
+  if (ok && wasDown) f.iframe.src = f.url; // came back: reload it
+}
+
+function markHealth() {
+  document.querySelectorAll('.app-btn').forEach((b) => {
+    b.querySelector('.down')?.remove();
+    if (state.health[b.dataset.page] === false) {
+      const d = document.createElement('span');
+      d.className = 'down';
+      b.appendChild(d);
+    }
+  });
+  Object.keys(frames).forEach(applyHealth);
+}
+
+// ---------------------------------------------------------------- printer
+function fmtDur(s) {
+  if (s == null || s < 0) return '';
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+function renderPrinter() {
+  const p = state.printer || {};
+  const online = p.online && p.klippy === 'ready';
+  const st = !p.online ? 'offline' : (p.klippy !== 'ready' ? (p.klippy || 'error') : p.state);
+  $('p-dot').className = 'dot ' + (online ? 'ok' : 'bad');
+  $('p-state').className = 'pill ' + st;
+  $('p-state').textContent = st || '–';
+  const active = st === 'printing' || st === 'paused';
+  $('p-file').textContent = active ? (p.file || '') : (p.klippy !== 'ready' && p.message ? p.message : '');
+  $('p-bar').style.width = (active ? p.progress : 0) + '%';
+  $('p-pct').textContent = active ? `${p.progress}%` : '';
+  $('p-eta').textContent = active && p.eta_seconds ? `${fmtDur(p.eta_seconds)} left` : '';
+  $('p-layer').textContent = active && p.layer ? `L ${p.layer}/${p.layers || '?'}` : '';
+  $('p-hotend').textContent = p.hotend ? `${p.hotend[0]}°` + (p.hotend[1] ? ` / ${p.hotend[1]}°` : '') : '–';
+  $('p-bed').textContent = p.bed ? `${p.bed[0]}°` + (p.bed[1] ? ` / ${p.bed[1]}°` : '') : '–';
+  $('b-pause').hidden = st !== 'printing';
+  $('b-resume').hidden = st !== 'paused';
+  $('b-cancel').hidden = !active;
+
+  const card = $('h-printer');
+  card.hidden = !cfg?.moonraker.enabled;
+  card.innerHTML = `
+    <h2><span class="dot ${online ? 'ok' : 'bad'}"></span>Printer <span class="pill ${st}">${esc(st || '–')}</span></h2>
+    <div class="big-pct">${active ? p.progress + '%' : ''}</div>
+    <div class="muted">${active ? esc(p.file || '') + (p.eta_seconds ? ' · ' + fmtDur(p.eta_seconds) + ' left' : '')
+      : `Hotend ${p.hotend ? p.hotend[0] + '°' : '–'} · Bed ${p.bed ? p.bed[0] + '°' : '–'}`}</div>
+    ${active ? `<div class="bar"><div class="bar-fill" style="width:${p.progress}%"></div></div>` : ''}`;
+}
+
+async function printer(action) {
+  try {
+    const r = await fetch('/api/printer/' + action, { method: 'POST' });
+    const j = await r.json();
+    if (!j.ok) showAlert({ title: 'Printer command failed', message: j.error || `HTTP ${j.status}`, level: 'error' });
+  } catch (e) {
+    showAlert({ title: 'Printer command failed', message: String(e), level: 'error' });
+  }
+}
+
+// E-stop is a single tap on purpose: it must never be slow.
+$('estop').addEventListener('click', () => printer('estop'));
+
+// Pause / resume / cancel need a press-and-hold so a bump can't trigger them.
+document.querySelectorAll('.hold').forEach((btn) => {
+  let t0 = 0, raf = 0;
+  const reset = () => { cancelAnimationFrame(raf); t0 = 0; btn.style.setProperty('--p', 0); };
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const need = cfg?.moonraker.hold_to_confirm_ms ?? 1000;
+    t0 = performance.now();
+    const tick = (now) => {
+      if (!t0) return;
+      const p = Math.min(1, (now - t0) / need);
+      btn.style.setProperty('--p', p);
+      if (p >= 1) { reset(); printer(btn.dataset.action); } else raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => btn.addEventListener(ev, reset));
+});
+
+// ---------------------------------------------------------------- home tiles
+function renderTiles() {
+  const box = $('h-tiles');
+  if (!cfg) return;
+  const states = state.ha?.states || {};
+  box.innerHTML = '';
+  for (const t of cfg.tiles) {
+    const s = states[t.entity_id];
+    const el = document.createElement(t.type === 'toggle' ? 'button' : 'div');
+    el.className = 'tile ' + (t.type || 'sensor');
+    let value = s ? esc(s.state) : '–';
+    if (s && s.unit) value += ` <small>${esc(s.unit)}</small>`;
+    if (t.type === 'toggle') {
+      const on = s && s.state === 'on';
+      el.classList.toggle('on', on);
+      value = s ? (on ? 'On' : 'Off') : '–';
+      el.addEventListener('click', () =>
+        fetch('/api/ha/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ entity_id: t.entity_id }) }));
+    }
+    el.innerHTML = `<span class="label">${esc(t.label || s?.name || t.entity_id)}</span><span class="value">${value}</span>`;
+    box.appendChild(el);
+  }
+}
+
+// ---------------------------------------------------------------- alerts & blanking
+function showAlert(a) {
+  const el = document.createElement('div');
+  el.className = 'alert ' + (a.level || 'info');
+  el.innerHTML = `<h3>${esc(a.title || 'Alert')}</h3>${a.message ? `<p>${esc(a.message)}</p>` : ''}<button>OK</button>`;
+  const close = () => el.remove();
+  el.querySelector('button').addEventListener('click', close);
+  $('alerts').appendChild(el);
+  if (a.timeout) setTimeout(close, a.timeout * 1000);
+}
+
+function renderBlank() {
+  $('blank').hidden = state.screen_on !== false;
+}
+// First touch on a dark screen only wakes it; it never presses what's underneath.
+$('blank').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  state.screen_on = true;
+  renderBlank();
+  sendWs({ type: 'wake' });
+});
+
+// ---------------------------------------------------------------- websocket
+function sendWs(msg) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+}
+
+function applyKey(key, value) {
+  state[key] = value;
+  if (key === 'printer') renderPrinter();
+  if (key === 'ha') renderTiles();
+  if (key === 'health') markHealth();
+  if (key === 'screen_on') renderBlank();
+}
+
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => { $('offline-banner').hidden = true; };
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'state') {
+      for (const [k, v] of Object.entries(m.state)) if (k !== 'page') applyKey(k, v);
+      show(m.state.page, false);
+    } else if (m.type === 'patch') {
+      if (m.key !== 'page') applyKey(m.key, m.value);
+    } else if (m.type === 'go') {
+      show(m.page, false);
+    } else if (m.type === 'reload') {
+      location.reload();
+    } else if (m.type === 'config') {
+      loadConfig();
+    } else if (m.type === 'alert') {
+      showAlert(m);
+    }
+  };
+  ws.onclose = () => {
+    $('offline-banner').hidden = false;
+    setTimeout(connect, 2000);
+  };
+}
+
+// ---------------------------------------------------------------- misc
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function tickClock() {
+  const now = new Date();
+  const t = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  $('clock').textContent = t;
+  $('h-time').textContent = t;
+  $('h-date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+}
+
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+setInterval(tickClock, 1000);
+tickClock();
+
+(async function start() {
+  for (;;) {
+    try { await loadConfig(); break; } catch { await new Promise((r) => setTimeout(r, 2000)); }
+  }
+  renderPrinter();
+  connect();
+})();

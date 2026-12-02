@@ -1,0 +1,258 @@
+"""dashboard — touch panel launcher + admin portal."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import actions, auth, cdp, health, homeassistant, hostctl, idle, moonraker
+from .config import config
+from .hub import hub, loop_ref
+from .mqtt_bridge import bridge
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+ROOT = Path(__file__).resolve().parent.parent
+STATIC = ROOT / "static"
+VERSION = (ROOT / "VERSION").read_text().strip() if (ROOT / "VERSION").exists() else "dev"
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    loop_ref["main"] = asyncio.get_running_loop()
+    hub.state["page"] = config.data["display"]["home_page"]
+    tasks = [asyncio.create_task(fn()) for fn in
+             (moonraker.poll_loop, homeassistant.poll_loop, health.loop, idle.loop)]
+    bridge.restart()
+    yield
+    bridge.stop()
+    for t in tasks:
+        t.cancel()
+
+
+app = FastAPI(title="dashboard", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+admin = Depends(auth.require_admin)
+panel = Depends(auth.require_kiosk_or_admin)
+
+
+# Pages -------------------------------------------------------------------
+@app.get("/")
+async def launcher_page():
+    return FileResponse(STATIC / "launcher" / "index.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/admin")
+async def admin_page():
+    return FileResponse(STATIC / "admin" / "index.html", headers={"Cache-Control": "no-store"})
+
+
+# Launcher ----------------------------------------------------------------
+@app.websocket("/ws")
+async def ws_endpoint(ws: WebSocket):
+    host = ws.client.host if ws.client else ""
+    if host not in ("127.0.0.1", "::1") and not auth.valid_session(ws.cookies.get(auth.COOKIE)):
+        await ws.close(code=4403)
+        return
+    await hub.connect(ws)
+    try:
+        while True:
+            msg = json.loads(await ws.receive_text())
+            if msg.get("type") == "page":
+                await hub.set("page", str(msg.get("page", "home")))
+            elif msg.get("type") == "wake":
+                await actions.screen(True)
+    except (WebSocketDisconnect, ValueError):
+        pass
+    finally:
+        hub.disconnect(ws)
+
+
+@app.get("/api/launcher", dependencies=[panel])
+async def launcher_config():
+    return config.launcher_view()
+
+
+@app.get("/api/kiosk")
+async def kiosk_settings(request: Request):
+    """Read by start-kiosk.sh on the Pi before Chromium starts."""
+    if not auth.is_kiosk(request):
+        raise HTTPException(403)
+    d = config.data["display"]
+    return {"rotation": int(d["rotation"]), "output": d["output"]}
+
+
+@app.post("/api/printer/{action}", dependencies=[panel])
+async def printer_action(action: str):
+    return await moonraker.command(action)
+
+
+@app.post("/api/ha/toggle", dependencies=[panel])
+async def ha_toggle(body: dict):
+    return await homeassistant.toggle(str(body.get("entity_id", "")))
+
+
+@app.post("/api/screen", dependencies=[panel])
+async def screen(body: dict):
+    return await actions.screen(bool(body.get("on", True)))
+
+
+@app.post("/api/page", dependencies=[panel])
+async def set_page(body: dict):
+    await hub.go(str(body.get("page", "home")))
+    return {"ok": True}
+
+
+# Auth --------------------------------------------------------------------
+@app.get("/api/auth/status")
+async def auth_status(request: Request):
+    return {"has_password": auth.has_password(),
+            "logged_in": auth.valid_session(request.cookies.get(auth.COOKIE))}
+
+
+def _login_response() -> Response:
+    r = JSONResponse({"ok": True})
+    r.set_cookie(auth.COOKIE, auth.make_session(), max_age=auth.SESSION_SECONDS,
+                 httponly=True, samesite="strict")
+    return r
+
+
+@app.post("/api/auth/setup")
+async def auth_setup(body: dict):
+    if auth.has_password():
+        raise HTTPException(409, "Password already set")
+    auth.set_password(str(body.get("password", "")))
+    return _login_response()
+
+
+@app.post("/api/auth/login")
+async def auth_login(body: dict):
+    await asyncio.sleep(0.5)  # slow down guessing
+    if not auth.check_password(str(body.get("password", ""))):
+        raise HTTPException(401, "Wrong password")
+    return _login_response()
+
+
+@app.post("/api/auth/logout")
+async def auth_logout():
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(auth.COOKIE)
+    return r
+
+
+@app.post("/api/auth/password", dependencies=[admin])
+async def auth_change(body: dict):
+    if not auth.check_password(str(body.get("current", ""))):
+        raise HTTPException(401, "Current password is wrong")
+    auth.set_password(str(body.get("new", "")))
+    return {"ok": True}
+
+
+# Admin -------------------------------------------------------------------
+async def _apply(new: dict) -> None:
+    old_disp = dict(config.data["display"])
+    config.update(new)
+    bridge.restart()
+    await hub.config_changed()
+    d = config.data["display"]
+    if (d["rotation"], d["output"]) != (old_disp["rotation"], old_disp["output"]):
+        await actions.restart_kiosk()
+
+
+@app.get("/api/config", dependencies=[admin])
+async def get_config():
+    return config.public()
+
+
+@app.put("/api/config", dependencies=[admin])
+async def put_config(body: dict):
+    ids = [a.get("id") for a in body.get("apps", [])]
+    if len(ids) != len(set(ids)) or "home" in ids or not all(ids):
+        raise HTTPException(400, "Every app needs a unique id (and 'home' is reserved)")
+    await _apply(body)
+    return {"ok": True}
+
+
+@app.get("/api/backup", dependencies=[admin])
+async def backup():
+    pid = config.data["panel"]["id"]
+    return Response(json.dumps(config.full_export(), indent=2), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="dashboard-{pid}.json"'})
+
+
+@app.post("/api/restore", dependencies=[admin])
+async def restore(body: dict):
+    if "apps" not in body or "display" not in body:
+        raise HTTPException(400, "That file doesn't look like a dashboard backup")
+    await _apply(body)
+    return {"ok": True}
+
+
+async def _latest_version() -> str | None:
+    u = config.data["updates"]
+    url = f"https://raw.githubusercontent.com/{u['repo']}/{u['branch']}/VERSION"
+    try:
+        async with httpx.AsyncClient(timeout=4) as c:
+            r = await c.get(url)
+        return r.text.strip() if r.status_code == 200 else None
+    except Exception:
+        return None
+
+
+@app.get("/api/status", dependencies=[admin])
+async def status():
+    host = await hostctl.call("ping", timeout=2)
+    try:
+        async with httpx.AsyncClient(timeout=2) as c:
+            cdp_ok = (await c.get(cdp.CDP + "/json/version")).status_code == 200
+    except Exception:
+        cdp_ok = False
+    return {"version": VERSION, "latest": await _latest_version(),
+            "host_helper": host.get("ok", False), "host": host.get("info", {}),
+            "kiosk_browser": cdp_ok, "launchers_connected": len(hub.clients),
+            "state": hub.state, "mqtt": bridge.client is not None}
+
+
+@app.get("/api/screenshot", dependencies=[admin])
+async def screenshot():
+    try:
+        return Response(await cdp.screenshot(), media_type="image/jpeg",
+                        headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        raise HTTPException(503, f"Screenshot unavailable: {e}")
+
+
+@app.post("/api/system/{action}", dependencies=[admin])
+async def system(action: str):
+    if action == "reload":
+        await hub.reload()
+        return {"ok": True}
+    if action == "hard_reload":
+        try:
+            await cdp.hard_reload()
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+    fns = {"restart_kiosk": actions.restart_kiosk, "reboot": actions.reboot,
+           "update": actions.update}
+    if action not in fns:
+        raise HTTPException(404)
+    return await fns[action]()
+
+
+@app.post("/api/alert", dependencies=[admin])
+async def alert(body: dict):
+    await hub.alert(body.get("title", "Test alert"), body.get("message", ""),
+                    body.get("level", "info"), int(body.get("timeout", 0)))
+    return {"ok": True}
+
+
+@app.post("/api/test/homeassistant", dependencies=[admin])
+async def test_ha():
+    return await homeassistant.test()

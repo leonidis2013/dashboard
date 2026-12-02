@@ -1,0 +1,20 @@
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    image: dashboard:local
+    container_name: dashboard
+    # Host networking: the service must reach Chromium's debugging port on 127.0.0.1,
+    # and the kiosk must be seen as 127.0.0.1 (the trusted local screen).
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - TZ=America/Chicago
+      # - ADMIN_PASSWORD=change-me   # optional: preset the portal password on first start
+    volumes:
+      - dashboard-data:/data
+      - /run/dashboard:/run/dashboard   # socket to the host helper (not data storage)
+
+volumes:
+  dashboard-data:

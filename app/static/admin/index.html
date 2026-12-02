@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dashboard · admin</title>
+<link rel="stylesheet" href="/static/theme.css">
+<style>
+  body { overflow-y: auto; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px; }
+  header.top { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  header.top h1 { font-size: 20px; margin: 0; flex: 1; }
+  header.top h1 span { color: var(--muted); font-weight: 400; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+  .tabs button { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 8px 14px; cursor: pointer; }
+  .tabs button.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  section.tab { display: none; } section.tab.active { display: block; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+  label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--muted); }
+  label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+  input, select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  input[type=checkbox] { width: 18px; height: 18px; }
+  .btn { border: 1px solid var(--line); background: var(--panel-2); border-radius: 9px; padding: 8px 14px; cursor: pointer; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .btn.danger { color: #ffb3b8; border-color: #5a1d22; }
+  .btn.small { padding: 5px 9px; font-size: 13px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 4px; }
+  td { padding: 4px; vertical-align: middle; }
+  td input, td select { width: 100%; }
+  .muted { color: var(--muted); } .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 14px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  #shot { width: 100%; border-radius: 10px; border: 1px solid var(--line); background: #000; min-height: 120px; }
+  #savebar { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0; border-top: 1px solid var(--line); display: none; gap: 10px; align-items: center; }
+  #savebar.show { display: flex; }
+  #toast { position: fixed; right: 20px; bottom: 20px; background: var(--panel-2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; display: none; }
+  .login { max-width: 360px; margin: 12vh auto; }
+  .login input { width: 100%; margin: 6px 0 12px; }
+  code { font-family: var(--mono); font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<div id="login" class="login card" hidden>
+  <h2 id="login-title">Log in</h2>
+  <p id="login-hint" class="muted"></p>
+  <input id="login-pw" type="password" placeholder="Password" autocomplete="current-password">
+  <input id="login-pw2" type="password" placeholder="Repeat password" hidden autocomplete="new-password">
+  <button id="login-go" class="btn primary">Log in</button>
+  <p id="login-err" style="color:var(--bad)"></p>
+</div>
+
+<div id="app" class="wrap" hidden>
+  <header class="top">
+    <h1>dashboard <span id="v"></span></h1>
+    <button class="btn small" id="logout">Log out</button>
+  </header>
+  <div class="tabs" id="tabs">
+    <button data-tab="status" class="active">Status</button>
+    <button data-tab="apps">Apps</button>
+    <button data-tab="tiles">Home tiles</button>
+    <button data-tab="display">Display</button>
+    <button data-tab="integrations">Integrations</button>
+    <button data-tab="system">Backup &amp; account</button>
+  </div>
+
+  <section class="tab active" id="tab-status">
+    <div class="grid">
+      <div class="card">
+        <h2>Panel</h2>
+        <div class="kv" id="status-kv"></div>
+        <div class="row" style="margin-top:14px" id="update-row"></div>
+      </div>
+      <div class="card">
+        <h2>Control</h2>
+        <div class="row">
+          <button class="btn" data-sys="reload">Reload launcher</button>
+          <button class="btn" data-sys="hard_reload">Hard reload</button>
+          <button class="btn" data-sys="restart_kiosk">Restart browser</button>
+          <button class="btn danger" data-sys="reboot">Reboot Pi</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="screen-on">Screen on</button>
+          <button class="btn" id="screen-off">Screen off</button>
+          <select id="go-page"></select>
+          <button class="btn" id="go-btn">Show page</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <input id="alert-text" placeholder="Test alert text" style="flex:1">
+          <button class="btn" id="alert-btn">Send alert</button>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h2>Live screen</h2>
+        <button class="btn small" id="shot-btn">Refresh</button></div>
+      <img id="shot" alt="Screenshot of the panel">
+      <p class="hint" id="shot-msg"></p>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-apps">
+    <div class="card">
+      <h2>Apps on the rail</h2>
+      <table><thead><tr><th style="width:110px">ID</th><th style="width:130px">Name</th><th style="width:120px">Icon</th><th>URL</th><th style="width:80px">Keep loaded</th><th style="width:120px"></th></tr></thead>
+        <tbody id="apps-body"></tbody></table>
+      <div class="row" style="margin-top:10px"><button class="btn" id="add-app">Add app</button></div>
+      <p class="hint">“Home” is always first. Turn off <b>Keep loaded</b> for webcams and other heavy pages so they unload when you leave them.
+        Sites must allow being shown in a frame — for Home Assistant set <code>http: use_x_frame_options: false</code>.</p>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-tiles">
+    <div class="card">
+      <h2>Home page tiles (from Home Assistant)</h2>
+      <table><thead><tr><th>Entity ID</th><th style="width:200px">Label</th><th style="width:130px">Type</th><th style="width:120px"></th></tr></thead>
+        <tbody id="tiles-body"></tbody></table>
+      <div class="row" style="margin-top:10px"><button class="btn" id="add-tile">Add tile</button></div>
+      <p class="hint">Sensor tiles show a value; toggle tiles switch the entity on/off when tapped. Needs Home Assistant set up under Integrations.</p>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-display">
+    <div class="card">
+      <h2>Behaviour</h2>
+      <div class="grid">
+        <label>Home page <select data-k="display.home_page" id="home-page-sel"></select></label>
+        <label>Go home after idle (seconds, 0 = never) <input type="number" min="0" data-k="display.idle_home_seconds"></label>
+        <label>Screen off after idle (seconds, 0 = never) <input type="number" min="0" data-k="display.idle_screen_off_seconds"></label>
+        <label>Night: screen off from <input type="time" data-k="display.night_off_start"></label>
+        <label>Night: until <input type="time" data-k="display.night_off_end"></label>
+      </div>
+      <p class="hint">At night the screen turns off after one minute idle. A touch always wakes it — the first touch only wakes, it never presses a button.</p>
+    </div>
+    <div class="card">
+      <h2>Screen</h2>
+      <div class="grid">
+        <label>Rotation
+          <select data-k="display.rotation"><option value="0">0° (landscape)</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+        <label>Output name (blank = first) <input data-k="display.output" placeholder="HDMI-A-1"></label>
+        <label>Custom screen-off command <input data-k="display.screen_off_command" placeholder="blank = wlopm --off"></label>
+        <label>Custom screen-on command <input data-k="display.screen_on_command" placeholder="blank = wlopm --on"></label>
+      </div>
+      <p class="hint">Changing rotation or output restarts the browser. If your screen stays lit when “off”, try a DDC command such as <code>ddcutil setvcp D6 04</code> (off) / <code>ddcutil setvcp D6 01</code> (on), if the monitor supports it. The panel blanks to black either way.</p>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-integrations">
+    <div class="card">
+      <h2>Panel</h2>
+      <div class="grid">
+        <label>Panel ID (used in MQTT topics) <input data-k="panel.id"></label>
+        <label>Panel name <input data-k="panel.name"></label>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Printer (Moonraker)</h2>
+      <div class="grid">
+        <label class="check"><input type="checkbox" data-k="moonraker.enabled"> Enabled</label>
+        <label>Moonraker URL <input data-k="moonraker.url" placeholder="http://voron.local:7125"></label>
+        <label>Hold to confirm pause/resume/cancel (ms) <input type="number" min="300" data-k="moonraker.hold_to_confirm_ms"></label>
+      </div>
+      <p class="hint">E-stop is always a single tap.</p>
+    </div>
+    <div class="card">
+      <h2>Home Assistant</h2>
+      <div class="grid">
+        <label class="check"><input type="checkbox" data-k="homeassistant.enabled"> Enabled</label>
+        <label>URL <input data-k="homeassistant.url" placeholder="http://homeassistant.local:8123"></label>
+        <label>Long-lived access token <input type="password" data-k="homeassistant.token"></label>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="test-ha">Test connection</button><span id="test-ha-msg" class="muted"></span></div>
+      <p class="hint">Create a separate non-admin user for the panel in Home Assistant and make the token there.</p>
+    </div>
+    <div class="card">
+      <h2>MQTT (shows the panel as a device in Home Assistant)</h2>
+      <div class="grid">
+        <label class="check"><input type="checkbox" data-k="mqtt.enabled"> Enabled</label>
+        <label>Broker host <input data-k="mqtt.host"></label>
+        <label>Port <input type="number" data-k="mqtt.port"></label>
+        <label>Username <input data-k="mqtt.username" autocomplete="off"></label>
+        <label>Password <input type="password" data-k="mqtt.password" autocomplete="new-password"></label>
+        <label>Discovery prefix <input data-k="mqtt.discovery_prefix"></label>
+      </div>
+      <p class="hint">Adds Page (select), Screen (switch), Reload and Reboot (buttons). For pop-ups, publish JSON
+        <code>{"title":"Print done","message":"…","level":"success","timeout":30}</code> to <code>dashboard/&lt;panel id&gt;/alert</code>.</p>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-system">
+    <div class="grid">
+      <div class="card">
+        <h2>Backup</h2>
+        <p class="muted">The backup includes tokens and passwords — keep it somewhere safe.</p>
+        <div class="row">
+          <a class="btn" href="/api/backup">Download backup</a>
+          <label class="btn" style="flex-direction:row">Restore… <input type="file" id="restore" accept=".json" hidden></label>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Change admin password</h2>
+        <div class="grid">
+          <label>Current <input type="password" id="pw-cur"></label>
+          <label>New <input type="password" id="pw-new"></label>
+        </div>
+        <div class="row" style="margin-top:10px"><button class="btn" id="pw-btn">Change password</button></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="savebar"><button class="btn primary" id="save">Save changes</button><button class="btn" id="discard">Discard</button><span class="muted">Unsaved changes</span></div>
+</div>
+<div id="toast"></div>
+
+<script src="/static/icons.js"></script>
+<script src="/static/admin/admin.js"></script>
+</body>
+</html>

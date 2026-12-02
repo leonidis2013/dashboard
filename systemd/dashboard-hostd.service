@@ -1,0 +1,16 @@
+[Unit]
+Description=dashboard host helper (idle, screen, reboot, update)
+Before=docker.service dashboard-kiosk.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/dashboard-hostd
+RuntimeDirectory=dashboard
+RuntimeDirectoryPreserve=yes
+Environment=DASHBOARD_KIOSK_USER=panel
+Environment=DASHBOARD_DIR=/opt/dashboard
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
