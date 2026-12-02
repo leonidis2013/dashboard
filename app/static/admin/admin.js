@@ -91,6 +91,7 @@ function render() {
   renderApps();
   renderTiles();
   renderPresets();
+  renderSources();
   renderPageSelects();
   setDirty(false);
 }
@@ -147,6 +148,30 @@ function cellInput(obj, key, opts = {}) {
   const td = document.createElement('td'); td.appendChild(el); return td;
 }
 
+const TYPES = [['web', 'Web page'], ['printer', 'Printer (Klipper)'], ['homeassistant', 'Home Assistant']];
+function typeCell(a) {
+  a.type = a.type || 'web';
+  const sel = document.createElement('select');
+  sel.innerHTML = TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  sel.value = a.type;
+  sel.addEventListener('input', () => {
+    // Only one printer and one Home Assistant: picking it here clears it elsewhere.
+    if (sel.value !== 'web') cfg.apps.forEach((o) => { if (o !== a && o.type === sel.value) o.type = 'web'; });
+    a.type = sel.value;
+    setDirty(); renderApps(); renderSources();
+  });
+  const td = document.createElement('td'); td.appendChild(sel); return td;
+}
+
+function renderSources() {
+  const pr = cfg.apps.find((a) => a.type === 'printer');
+  const ha = cfg.apps.find((a) => a.type === 'homeassistant');
+  $('printer-src').innerHTML = pr ? `Printer address: <b>${esc(pr.url)}</b> (from the “${esc(pr.name)}” app). Moonraker is reached through it, or on port 7125.`
+    : 'No app has the type <b>Printer</b> yet — set it in the Apps tab.';
+  $('ha-src').innerHTML = ha ? `Home Assistant address: <b>${esc(ha.url)}</b> (from the “${esc(ha.name)}” app). The token is on the Passwords tab.`
+    : 'No app has the type <b>Home Assistant</b> yet — set it in the Apps tab.';
+}
+
 function renderApps() {
   const body = $('apps-body'); body.innerHTML = '';
   cfg.apps.forEach((a, i) => {
@@ -155,7 +180,8 @@ function renderApps() {
       cellInput(a, 'id', { onChange: renderPageSelects }),
       cellInput(a, 'name', { onChange: renderPageSelects }),
       cellInput(a, 'icon', { options: Object.keys(ICONS) }),
-      cellInput(a, 'url', { placeholder: 'http://…', onChange: paintHealth }),
+      typeCell(a),
+      cellInput(a, 'url', { placeholder: 'http://…', onChange: () => { paintHealth(); renderSources(); } }),
       cellInput(a, 'keep_loaded', { type: 'checkbox' }),
     );
     const td = document.createElement('td'); td.appendChild(moveBtns(cfg.apps, i, () => { renderApps(); renderPageSelects(); }));
@@ -163,7 +189,7 @@ function renderApps() {
 
     const hr = document.createElement('tr');
     hr.className = 'health-row';
-    const hc = document.createElement('td'); hc.colSpan = 6;
+    const hc = document.createElement('td'); hc.colSpan = 7;
     hc.innerHTML = `<div class="health"><span class="health-text"></span><button class="btn small">Test now</button></div>`;
     hc.querySelector('button').onclick = async () => {
       hc.querySelector('.health-text').innerHTML = '<span class="dot"></span> Testing…';
@@ -225,7 +251,7 @@ async function refreshHealth() {
 setInterval(refreshHealth, 5000);
 $('tabs').addEventListener('click', (e) => { if (e.target.closest('button')?.dataset.tab === 'apps') refreshHealth(); });
 $('add-app').onclick = () => {
-  cfg.apps.push({ id: 'app' + (cfg.apps.length + 1), name: 'New app', icon: 'globe', url: 'http://', keep_loaded: true });
+  cfg.apps.push({ id: 'app' + (cfg.apps.length + 1), name: 'New app', icon: 'globe', type: 'web', url: 'http://', keep_loaded: true });
   renderApps(); renderPageSelects(); setDirty();
 };
 
@@ -258,8 +284,7 @@ function renderPresets() {
 $('add-preset').onclick = () => { cfg.moonraker.presets.push({ name: 'New', extruder: 200, heater_bed: 60 }); renderPresets(); setDirty(); };
 
 function renderPageSelects() {
-  const native = cfg.moonraker.enabled && cfg.moonraker.printer_page ? [{ id: 'printer', name: 'Printer' }] : [];
-  const opts = [{ id: 'home', name: 'Home' }, ...native, ...cfg.apps]
+  const opts = [{ id: 'home', name: 'Home' }, ...cfg.apps]
     .map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.id)})</option>`).join('');
   $('home-page-sel').innerHTML = opts; $('home-page-sel').value = cfg.display.home_page;
   const cur = $('go-page').value; $('go-page').innerHTML = opts; if (cur) $('go-page').value = cur;
@@ -296,7 +321,7 @@ async function refreshStatus() {
     <span>Kiosk browser</span><span>${dot(s.kiosk_browser)} ${s.launchers_connected} launcher(s) connected</span>
     <span>Showing</span><span>${esc(s.state.page)} · screen ${s.state.screen_on ? 'on' : 'off'} · idle ${s.state.idle_seconds}s</span>
     <span>Printer</span><span>${dot(p.online)} ${esc(p.online ? (p.klippy === 'ready' ? p.state : p.klippy) : 'offline' + (p.error ? ' — ' + p.error : ''))}</span>
-    <span>Home Assistant</span><span>${cfg.homeassistant.enabled ? dot(s.state.ha.online) + (s.state.ha.online ? ' connected' : ' not reachable') : 'off'}</span>
+    <span>Home Assistant</span><span>${cfg.apps.some((a) => a.type === 'homeassistant') && cfg.homeassistant.token ? dot(s.state.ha.online) + (s.state.ha.online ? ' connected' : ' not reachable') : 'off'}</span>
     <span>MQTT</span><span>${cfg.mqtt.enabled ? dot(s.mqtt) + (s.mqtt ? ' running' : ' stopped') : 'off'}</span>
     <span>CPU temp</span><span>${h.cpu_temp_c ?? '–'} °C${h.throttled && h.throttled !== '0x0' ? ` · <b style="color:var(--warn)">throttled ${esc(h.throttled)}</b>` : ''}</span>
     <span>Uptime</span><span>${h.uptime_seconds ? fmtUptime(h.uptime_seconds) : '–'}</span>`;
@@ -340,6 +365,15 @@ $('test-ha').onclick = async () => {
   if (dirty) return;
   const r = await post('/api/test/homeassistant');
   $('test-ha-msg').textContent = r.ok ? 'Connected ✓' : 'Failed: ' + (r.error || 'HTTP ' + r.status);
+};
+
+$('test-weather').onclick = async () => {
+  $('test-weather-msg').textContent = dirty ? 'Save first, then test.' : 'Testing…';
+  if (dirty) return;
+  const r = await post('/api/test/weather');
+  $('test-weather-msg').textContent = r.ok
+    ? `${r.source}: ${r.current.temp}${r.current.unit}, ${r.current.condition}, ${r.daily.length}-day forecast ✓`
+    : 'Failed: ' + r.error;
 };
 
 // ---------------------------------------------------------------- backup & account

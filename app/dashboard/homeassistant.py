@@ -12,7 +12,7 @@ from .hub import hub
 def _client() -> httpx.AsyncClient:
     ha = config.data["homeassistant"]
     return httpx.AsyncClient(
-        base_url=ha["url"].rstrip("/"), timeout=5,
+        base_url=config.ha_url(), timeout=5,
         headers={"Authorization": f"Bearer {ha['token']}"})
 
 
@@ -20,7 +20,7 @@ async def poll_loop() -> None:
     while True:
         ha = config.data["homeassistant"]
         entities = [t["entity_id"] for t in config.data["tiles"] if t.get("entity_id")]
-        if not ha["enabled"] or not ha["token"] or not entities:
+        if not config.ha_url() or not ha["token"] or not entities:
             await asyncio.sleep(5)
             continue
         states = {}
@@ -55,6 +55,10 @@ async def toggle(entity_id: str) -> dict:
 
 
 async def test() -> dict:
+    if not config.ha_url():
+        return {"ok": False, "error": "No app on the rail has the type Home Assistant"}
+    if not config.data["homeassistant"]["token"]:
+        return {"ok": False, "error": "No token saved (Passwords tab)"}
     try:
         async with _client() as c:
             r = await c.get("/api/")

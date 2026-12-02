@@ -144,10 +144,10 @@
   <section class="tab" id="tab-apps">
     <div class="card">
       <h2>Apps on the rail</h2>
-      <table><thead><tr><th style="width:110px">ID</th><th style="width:130px">Name</th><th style="width:120px">Icon</th><th>URL</th><th style="width:80px">Keep loaded</th><th style="width:120px"></th></tr></thead>
+      <table><thead><tr><th style="width:110px">ID</th><th style="width:130px">Name</th><th style="width:120px">Icon</th><th style="width:150px">Type</th><th>URL</th><th style="width:80px">Keep loaded</th><th style="width:120px"></th></tr></thead>
         <tbody id="apps-body"></tbody></table>
       <div class="row" style="margin-top:10px"><button class="btn" id="add-app">Add app</button></div>
-      <p class="hint">“Home” and the touch “Printer” page are built in (ids <code>home</code> and <code>printer</code> are reserved). Turn off <b>Keep loaded</b> for webcams and other heavy pages so they unload when you leave them.
+      <p class="hint">“Home” is built in. Each machine is entered once: set <b>Type</b> to <b>Printer</b> for your Klipper web UI (Fluidd/Mainsail) and <b>Home Assistant</b> for HA — the panel uses those addresses for printer status, tiles and auto-login. One of each. Turn off <b>Keep loaded</b> for webcams and other heavy pages so they unload when you leave them.
         Sites must allow being shown in a frame — for Home Assistant set <code>http: use_x_frame_options: false</code>.</p>
     </div>
   </section>
@@ -167,6 +167,7 @@
       <h2>Behaviour</h2>
       <div class="grid">
         <label>Home page <select data-k="display.home_page" id="home-page-sel"></select></label>
+        <label class="check"><input type="checkbox" data-k="display.clock_24h"> 24-hour clock</label>
         <label>Go home after idle (seconds, 0 = never) <input type="number" min="0" data-k="display.idle_home_seconds"></label>
         <label>Screen off after idle (seconds, 0 = never) <input type="number" min="0" data-k="display.idle_screen_off_seconds"></label>
         <label>Night: screen off from <input type="time" data-k="display.night_off_start"></label>
@@ -198,11 +199,10 @@
     <div class="card">
       <h2>Printer (Moonraker)</h2>
       <div class="grid">
-        <label class="check"><input type="checkbox" data-k="moonraker.enabled"> Enabled</label>
-        <label>Moonraker URL <input data-k="moonraker.url" placeholder="http://voron.local:7125"></label>
         <label>Hold to confirm pause/resume/cancel (ms) <input type="number" min="300" data-k="moonraker.hold_to_confirm_ms"></label>
       </div>
-      <label class="check" style="margin-top:12px"><input type="checkbox" data-k="moonraker.printer_page"> Show the touch Printer page on the rail</label>
+      <p class="hint" id="printer-src"></p>
+      <label class="check" style="margin-top:12px"><input type="checkbox" data-k="moonraker.printer_page"> Open the touch Printer page for the printer app (its web UI becomes a tab inside it)</label>
       <h2 style="margin-top:16px">Temperature presets</h2>
       <table><thead><tr><th>Name</th><th style="width:120px">Hotend °C</th><th style="width:120px">Bed °C</th><th style="width:120px"></th></tr></thead>
         <tbody id="presets-body"></tbody></table>
@@ -211,12 +211,24 @@
     </div>
     <div class="card">
       <h2>Home Assistant</h2>
-      <div class="grid">
-        <label class="check"><input type="checkbox" data-k="homeassistant.enabled"> Enabled</label>
-        <label>URL <input data-k="homeassistant.url" placeholder="http://homeassistant.local:8123"></label>
-      </div>
+      <p class="hint" id="ha-src"></p>
       <div class="row" style="margin-top:10px"><button class="btn" id="test-ha">Test connection</button><span id="test-ha-msg" class="muted"></span></div>
       <p class="hint">The token and auto-login are under <b>Passwords</b>.</p>
+    </div>
+    <div class="card">
+      <h2>Weather (home screen)</h2>
+      <div class="grid">
+        <label class="check"><input type="checkbox" data-k="weather.enabled"> Show weather</label>
+        <label>Source
+          <select data-k="weather.source"><option value="auto">Automatic (Home Assistant, then Open-Meteo)</option>
+            <option value="homeassistant">Home Assistant weather entity</option><option value="open-meteo">Open-Meteo (internet)</option></select></label>
+        <label>HA weather entity (blank = first found) <input data-k="weather.entity_id" placeholder="weather.forecast_home"></label>
+        <label>Latitude (Open-Meteo) <input data-k="weather.latitude" placeholder="e.g. 41.88"></label>
+        <label>Longitude (Open-Meteo) <input data-k="weather.longitude" placeholder="e.g. -87.63"></label>
+        <label>Units (Open-Meteo) <select data-k="weather.units"><option value="F">°F, mph</option><option value="C">°C, km/h</option></select></label>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="test-weather">Test</button><span id="test-weather-msg" class="muted"></span></div>
+      <p class="hint">Home Assistant’s built-in weather (Settings → Devices &amp; services → Meteorologisk institutt) is used automatically when the token is set. Otherwise enter a location for Open-Meteo — free, no account needed.</p>
     </div>
     <div class="card">
       <h2>MQTT (shows the panel as a device in Home Assistant)</h2>

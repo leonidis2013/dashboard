@@ -50,15 +50,37 @@ body { cursor: none; }
 .view .offline { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: var(--bg); color: var(--muted); font-size: 20px; }
 .view .offline b { color: var(--text); font-size: 26px; }
 
-/* Home ----------------------------------------------------------------- */
-.home { padding: 22px; overflow-y: auto; }
-.home.active { display: flex; flex-direction: column; gap: 18px; }
-.big-time { font-size: 64px; font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1; }
+/* Home: clock, weather, printer, tiles ---------------------------------- */
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
-.printer-card { display: grid; grid-template-columns: 1fr auto; gap: 8px 24px; align-items: center; }
-.printer-card h2 { margin: 0; font-size: 22px; font-weight: 600; display: flex; gap: 10px; align-items: center; }
-.printer-card .big-pct { font-size: 44px; font-weight: 300; grid-row: span 2; font-variant-numeric: tabular-nums; }
-.printer-card .bar { grid-column: 1 / -1; height: 14px; }
+.home { padding: 26px 30px; overflow-y: auto; }
+.home.active { display: flex; flex-direction: column; gap: 22px; }
+.hm-top { display: flex; justify-content: space-between; align-items: center; gap: 30px; flex-wrap: wrap; }
+.big-time { font-size: 150px; font-weight: 200; line-height: .9; font-variant-numeric: tabular-nums; letter-spacing: -3px; }
+.big-time .ampm { font-size: 40px; font-weight: 400; letter-spacing: 0; color: var(--muted); margin-left: 10px; }
+.hm-date { font-size: 28px; color: var(--muted); margin-top: 12px; }
+.hm-now { display: flex; align-items: center; gap: 20px; }
+.wx-big { width: 150px; height: 150px; }
+.hm-temp { font-size: 96px; font-weight: 200; line-height: 1; font-variant-numeric: tabular-nums; }
+.hm-temp span { font-size: 38px; color: var(--muted); margin-left: 4px; vertical-align: top; }
+.hm-cond { font-size: 26px; margin-top: 4px; }
+.hm-meta { font-size: 17px; color: var(--muted); margin-top: 4px; }
+.hm-wx-err { font-size: 16px; max-width: 420px; text-align: right; }
+.hm-days { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+.hm-day { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.hm-day .wx { width: 60px; height: 60px; }
+.hm-dname { font-size: 18px; color: var(--muted); }
+.hm-hilo { font-size: 22px; font-variant-numeric: tabular-nums; }
+.hm-hilo span { color: var(--muted); }
+.hm-precip { font-size: 15px; color: #7cb7ff; }
+.printer-card { display: block; width: 100%; text-align: left; color: var(--text); }
+.hp-head { display: flex; justify-content: space-between; align-items: center; }
+.hp-name { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 600; }
+.hp-name .icon { width: 24px; height: 24px; color: var(--accent); }
+.hp-file { font-size: 18px; margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-prog { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.hp-prog .bar { flex: 1; height: 12px; }
+.hp-prog b { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.hp-stats { display: flex; gap: 26px; margin-top: 10px; color: var(--muted); font-size: 17px; font-variant-numeric: tabular-nums; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; min-height: 104px; display: flex; flex-direction: column; justify-content: space-between; text-align: left; }
 .tile .label { color: var(--muted); font-size: 14px; }
@@ -84,6 +106,8 @@ body { cursor: none; }
   .clock { display: none; }
   #apps { flex-direction: row; overflow-x: auto; }
   .app-btn { flex: 1; min-width: 84px; }
+  .hm-days { grid-template-columns: repeat(3, 1fr); }
+  .big-time { font-size: 110px; }
   .app-btn.active::before { left: 14px; right: 14px; top: -6px; bottom: auto; width: auto; height: 4px; border-radius: 0 0 4px 4px; }
   #strip { flex-wrap: wrap; height: auto; padding: 8px 12px; gap: 8px 14px; }
   #main { grid-template-rows: auto 1fr; }

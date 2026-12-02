@@ -20,14 +20,36 @@ HIDDEN_MACROS = {"PAUSE", "RESUME", "CANCEL_PRINT", "PRINT_START", "PRINT_END", 
 _objects: dict = {"heaters": [], "sensors": [], "macros": [], "has": [], "loaded": 0.0}
 
 
+_try = {"i": 0}  # which candidate address is in use
+
+
+def _candidates() -> list[str]:
+    """Moonraker is normally reachable through the printer's web UI address
+    (Fluidd/Mainsail proxy it); if not, try Moonraker's own port 7125."""
+    url = config.printer_url()
+    if not url:
+        return []
+    p = urlsplit(url)
+    c = [f"{p.scheme}://{p.netloc}"]
+    if p.port != 7125:
+        c.append(f"http://{p.hostname}:7125")
+    return c
+
+
 def _base() -> str:
-    return config.data["moonraker"]["url"].rstrip("/")
+    c = _candidates()
+    return c[_try["i"] % len(c)] if c else ""
+
+
+def _next_candidate() -> None:
+    _try["i"] += 1
+    _objects["loaded"] = 0.0
 
 
 def web_base() -> str:
     """Printer's web server (Fluidd/nginx) — where webcams and thumbnails live."""
-    p = urlsplit(_base())
-    return f"{p.scheme}://{p.hostname}" if p.port == 7125 else f"{p.scheme}://{p.netloc}"
+    p = urlsplit(config.printer_url())
+    return f"{p.scheme}://{p.netloc}"
 
 
 def _label(obj: str) -> str:
@@ -72,8 +94,7 @@ def _query_body() -> dict:
 async def poll_loop() -> None:
     async with httpx.AsyncClient(timeout=4) as client:
         while True:
-            m = config.data["moonraker"]
-            if not m["enabled"]:
+            if not config.app_of("printer"):
                 await hub.set("printer", {"online": False, "disabled": True})
                 await asyncio.sleep(5)
                 continue
@@ -89,14 +110,19 @@ async def poll_loop() -> None:
                     raise RuntimeError("Moonraker refused the panel (add its network to "
                                        "trusted_clients in moonraker.conf)")
                 if r.status_code == 404:
-                    raise RuntimeError("No Moonraker at this address (try adding :7125)")
+                    _next_candidate()
+                    raise RuntimeError("Moonraker not found at " + " or ".join(_candidates()))
                 st = r.json()["result"]["status"]
                 await hub.set("printer", _shape(st))
             except httpx.ConnectError as e:
+                where = _base()
+                _next_candidate()
                 await hub.set("printer", {"online": False, "error": "Can't connect to "
-                                          f"{_base()} ({'name not found' if 'name' in str(e).lower() else 'connection failed'})"})
+                                          f"{where} ({'name not found' if 'name' in str(e).lower() else 'connection failed'})"})
             except httpx.TimeoutException:
-                await hub.set("printer", {"online": False, "error": f"No answer from {_base()}"})
+                where = _base()
+                _next_candidate()
+                await hub.set("printer", {"online": False, "error": f"No answer from {where}"})
             except Exception as e:
                 await hub.set("printer", {"online": False, "error": str(e) or type(e).__name__})
             await asyncio.sleep(1.5)

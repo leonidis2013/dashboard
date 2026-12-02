@@ -112,6 +112,7 @@ const PP = (() => {
         <div class="pp-tabs">
           <button data-tab="print">Print</button><button data-tab="control">Control</button>
           <button data-tab="macros">Macros</button><button data-tab="files">Files</button>
+          <button data-tab="web">Web UI</button>
         </div>
         <div class="pp-state"><span id="pp-msg" class="muted"></span><span id="pp-pill" class="pill"></span></div>
       </div>
@@ -170,6 +171,7 @@ const PP = (() => {
         </section>
 
         <section data-pp="macros"><div class="pp-macros" id="pp-macros"></div></section>
+        <section data-pp="web" class="pp-web"></section>
         <section data-pp="files">
           <div class="pp-row between"><h4 id="pp-files-title">Files</h4><button class="pp-btn small" id="pp-files-refresh">Refresh</button></div>
           <div class="pp-files" id="pp-files"></div>
@@ -209,6 +211,22 @@ const PP = (() => {
     document.querySelectorAll('#view-printer .pp-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
     document.querySelectorAll('#view-printer [data-pp]').forEach((s) => s.classList.toggle('on', s.dataset.pp === t));
     if (t === 'files') loadFiles(false);
+    // The printer's own web UI (Fluidd/Mainsail) loads only while its tab is open.
+    const web = q('[data-pp="web"]');
+    if (t === 'web' && S.app) {
+      if (!web.firstChild || web.dataset.url !== S.app.url) {
+        web.innerHTML = '';
+        const f = document.createElement('iframe');
+        f.src = S.app.url;
+        f.allow = 'fullscreen; autoplay';
+        web.appendChild(f);
+        web.dataset.url = S.app.url;
+      }
+    } else if (web && web.firstChild) {
+      web.innerHTML = '';
+      web.dataset.url = '';
+    }
+    $('view-printer').classList.toggle('web-open', t === 'web');
     startCam();
     render(S.last);
   }
@@ -478,15 +496,20 @@ const PP = (() => {
   }
 
   // ---------------------------------------------------------------- public
-  function onShow() {
+  function onShow(app) {
+    if (app) S.app = app;
     if (!S.built) { build(); setTab('print'); }
-    else startCam();
+    else { if (S.tab === 'web') setTab('web'); startCam(); }
     render(S.last);
   }
 
   // Stop the camera when another page is shown (saves CPU on the Pi).
   new MutationObserver(() => {
-    if (!document.getElementById('view-printer').classList.contains('active')) stopCam();
+    if (!document.getElementById('view-printer').classList.contains('active')) {
+      stopCam();
+      const web = q('[data-pp="web"]');
+      if (web && web.firstChild) { web.innerHTML = ''; web.dataset.url = ''; }
+    }
   }).observe(document.getElementById('view-printer'), { attributes: true, attributeFilter: ['class'] });
 
   return { onShow, render };

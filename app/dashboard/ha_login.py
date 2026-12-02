@@ -60,7 +60,8 @@ async def loop() -> None:
     while True:
         await asyncio.sleep(4)
         ha = config.data["homeassistant"]
-        if not (ha.get("autologin") and ha.get("token") and ha.get("url")):
+        ha_app = config.app_of("homeassistant")
+        if not (ha.get("autologin") and ha.get("token") and ha_app):
             _done.clear()
             status.update(state="off")
             continue
@@ -70,9 +71,8 @@ async def loop() -> None:
             status.update(state="paused", detail="Home Assistant keeps rejecting the token. "
                           "Check the token, then save settings to try again.")
             continue
-        origin = _origin(ha["url"])
-        target_url = next((a["url"] for a in config.data["apps"] if _origin(a["url"]) == origin),
-                          ha["url"])
+        origin = _origin(ha_app["url"])
+        target_url = ha_app["url"]
         try:
             async with httpx.AsyncClient(timeout=3) as c:
                 targets = (await c.get(CDP + "/json")).json()

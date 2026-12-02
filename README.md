@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.5.3**
+**Version 1.6.0**
 
 ## What you get
 
@@ -15,7 +15,7 @@ A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail
   - **Files:** thumbnails and details, with hold-to-start.
 
   Moves are locked while printing. Fluidd stays available as a normal app for anything else.
-- **Home page.** A clock, a printer card, and tiles from Home Assistant: sensor values, plus toggles you can tap.
+- **Home screen.** It shows a large clock and date, the current weather and a 6-day forecast (from Home Assistant's weather entity, or Open-Meteo for a location you enter), and a printer card only while the printer is connected. Tap the card to open the Printer page. Home Assistant tiles appear underneath if you add any.
 - **Idle behavior.** After a set time with no touches the panel goes back to the home page, then turns the screen off. It can also turn off overnight. Any touch wakes it, and that first touch only wakes the screen; it never presses a button.
 - **Pop-up alerts.** Send them from Home Assistant (e.g. "Print finished").
 - **Per-app health** in the Apps tab: online/offline, HTTP status, response time, and a warning when a site refuses to be shown inside the panel (X-Frame-Options / CSP). "Test now" checks a URL before you save it.
@@ -47,7 +47,12 @@ A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail
 
    If the repo is private, clone with a GitHub personal access token (`https://<token>@github.com/...`) or a deploy key.
 3. Open `http://dashboard.local:8080/admin` from your computer. On the first visit you choose the admin password. (Or set `ADMIN_PASSWORD` in `docker-compose.yml` before installing.)
-4. In **Integrations**, set the Moonraker URL. Optionally add Home Assistant and MQTT. Then add your apps and tiles.
+4. In **Apps**, add your machines once each:
+   - the printer's web UI (Fluidd/Mainsail) with **Type: Printer**
+   - Home Assistant with **Type: Home Assistant**
+   - anything else as **Web page**
+
+   The panel uses those addresses for everything: the printer reaches Moonraker through the web UI address, or on port 7125 automatically, and HA's address is used for tiles, weather and auto-login. Put the HA token and the MQTT login on the **Passwords** tab.
 
 The installer:
 - installs Cage, Chromium, wlr-randr, wlopm and Docker

@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocke
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, auth, cdp, ha_login, health, homeassistant, hostctl, idle, moonraker
+from . import actions, auth, cdp, ha_login, health, homeassistant, hostctl, idle, moonraker, weather
 from .config import config
 from .hub import hub, loop_ref
 from .mqtt_bridge import bridge
@@ -30,7 +30,7 @@ async def lifespan(_app: FastAPI):
     hub.state["version"] = VERSION  # launcher reloads itself when this changes after an update
     tasks = [asyncio.create_task(fn()) for fn in
              (moonraker.poll_loop, homeassistant.poll_loop, health.loop, idle.loop,
-              ha_login.loop)]
+              ha_login.loop, weather.loop)]
     bridge.restart()
     yield
     bridge.stop()
@@ -242,6 +242,7 @@ async def _apply(new: dict) -> None:
     config.update(new)
     ha_login.reset()
     bridge.restart()
+    asyncio.create_task(weather.refresh_now())
     await hub.config_changed()
     d = config.data["display"]
     if (d["rotation"], d["output"]) != (old_disp["rotation"], old_disp["output"]):
@@ -256,8 +257,11 @@ async def get_config():
 @app.put("/api/config", dependencies=[admin])
 async def put_config(body: dict):
     ids = [a.get("id") for a in body.get("apps", [])]
-    if len(ids) != len(set(ids)) or {"home", "printer"} & set(ids) or not all(ids):
-        raise HTTPException(400, "Every app needs a unique id ('home' and 'printer' are reserved)")
+    if len(ids) != len(set(ids)) or {"home", "settings"} & set(ids) or not all(ids):
+        raise HTTPException(400, "Every app needs a unique id ('home' and 'settings' are reserved)")
+    for kind, label in (("printer", "printer"), ("homeassistant", "Home Assistant")):
+        if sum(1 for a in body.get("apps", []) if a.get("type") == kind) > 1:
+            raise HTTPException(400, f"Only one app can be the {label}")
     await _apply(body)
     return {"ok": True}
 
@@ -385,6 +389,11 @@ async def app_health_test(body: dict):
     """Check one URL right now (works for unsaved edits in the Apps tab)."""
     async with health.client() as c:
         return await health.check_url(c, str(body.get("url", "")).strip())
+
+
+@app.post("/api/test/weather", dependencies=[admin])
+async def test_weather():
+    return await weather.fetch()
 
 
 @app.post("/api/test/homeassistant", dependencies=[admin])

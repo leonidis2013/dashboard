@@ -32,9 +32,7 @@ class Bridge:
             asyncio.run_coroutine_threadsafe(coro, loop)
 
     def page_options(self) -> list[str]:
-        native = ["printer"] if config.data["moonraker"]["enabled"] and \
-            config.data["moonraker"].get("printer_page", True) else []
-        return ["home"] + native + [a["id"] for a in config.data["apps"]]
+        return ["home", "settings"] + [a["id"] for a in config.data["apps"]]
 
     # lifecycle -----------------------------------------------------------
     def restart(self) -> None:

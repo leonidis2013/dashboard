@@ -18,9 +18,12 @@ async function loadConfig() {
 }
 
 function allPages() {
-  const native = cfg.moonraker.enabled && cfg.moonraker.printer_page
-    ? [{ id: 'printer', name: 'Printer', icon: 'printer' }] : [];
-  return [{ id: 'home', name: 'Home', icon: 'home' }, ...native, ...cfg.apps];
+  return [{ id: 'home', name: 'Home', icon: 'home' }, ...cfg.apps];
+}
+
+// The printer app opens the touch Printer page (its web UI is a tab inside it).
+function nativePrinter(app) {
+  return !!app && app.type === 'printer' && !!cfg.moonraker.printer_page;
 }
 
 function buildNav() {
@@ -79,13 +82,15 @@ function show(page, fromUser) {
   const prev = state.page;
   state.page = page;
 
+  const pageApp = cfg.apps.find((a) => a.id === page);
+  const isNative = nativePrinter(pageApp);
   $('view-home').classList.toggle('active', page === 'home');
-  $('view-printer').classList.toggle('active', page === 'printer');
+  $('view-printer').classList.toggle('active', isNative);
   $('view-settings').classList.toggle('active', page === 'settings');
   if (page === 'settings' && window.SETTINGS) SETTINGS.onShow();
-  if (page === 'printer' && window.PP) PP.onShow();
+  if (isNative && window.PP) PP.onShow(pageApp);
   for (const app of cfg.apps) {
-    if (app.id === page) ensureFrame(app);
+    if (app.id === page && !nativePrinter(app)) ensureFrame(app);
     const f = frames[app.id];
     if (!f) continue;
     f.view.classList.toggle('active', app.id === page);
@@ -111,8 +116,9 @@ function markHealth() {
   // Each rail button gets a status light: green when the app answers, gray when it doesn't.
   document.querySelectorAll('.app-btn').forEach((b) => {
     const id = b.dataset.page;
-    const down = id === 'printer' ? !(state.printer && state.printer.online)
-      : id !== 'home' && state.health[id] === false;
+    const app = cfg && cfg.apps.find((a) => a.id === id);
+    const down = nativePrinter(app) ? !(state.printer && state.printer.online)
+      : !!app && state.health[id] === false;
     b.classList.toggle('down', down);
     b.title = down ? 'Not available' : '';
   });
@@ -149,15 +155,50 @@ function renderPrinter() {
   // E-stop only when the printer is connected (it can't do anything otherwise).
   $('estop').hidden = !(cfg?.moonraker.enabled && p.online && p.klippy === 'ready');
 
+  // Home screen printer card: only while the printer is connected.
   const card = $('h-printer');
-  card.hidden = !cfg?.moonraker.enabled;
-  card.innerHTML = `
-    <h2><span class="dot ${online ? 'ok' : 'bad'}"></span>Printer <span class="pill ${st}">${esc(st || '–')}</span></h2>
-    <div class="big-pct">${active ? p.progress + '%' : ''}</div>
-    <div class="muted">${active ? esc(p.file || '') + (p.eta_seconds ? ' · ' + fmtDur(p.eta_seconds) + ' left' : '')
-      : !p.online ? esc(p.error || 'Not connected — check the Moonraker URL in the admin portal (Integrations).')
-      : `Hotend ${p.hotend ? p.hotend[0] + '°' : '–'} · Bed ${p.bed ? p.bed[0] + '°' : '–'}`}</div>
-    ${active ? `<div class="bar"><div class="bar-fill" style="width:${p.progress}%"></div></div>` : ''}`;
+  const papp = cfg && cfg.apps.find((a) => a.type === 'printer');
+  card.hidden = !(papp && p.online);
+  if (!card.hidden) {
+    card.onclick = () => show(papp.id, true);
+    card.innerHTML = `
+      <div class="hp-head"><span class="hp-name">${icon('printer')} ${esc(papp.name)}</span><span class="pill ${st}">${esc(st || '–')}</span></div>
+      ${active ? `<div class="hp-file">${esc((p.file || '').split('/').pop().replace(/\.gcode$/i, ''))}</div>
+        <div class="hp-prog"><div class="bar"><div class="bar-fill" style="width:${p.progress}%"></div></div><b>${p.progress}%</b></div>
+        <div class="hp-stats"><span>${p.eta_seconds ? fmtDur(p.eta_seconds) + ' left' : ''}</span><span>${p.layer ? 'Layer ' + p.layer + '/' + (p.layers || '?') : ''}</span>
+          <span>Hotend ${p.hotend ? p.hotend[0] + '°' : '–'}</span><span>Bed ${p.bed ? p.bed[0] + '°' : '–'}</span></div>`
+      : `<div class="hp-stats"><span>Hotend ${p.hotend ? p.hotend[0] + '°' + (p.hotend[1] ? ' → ' + p.hotend[1] + '°' : '') : '–'}</span>
+          <span>Bed ${p.bed ? p.bed[0] + '°' + (p.bed[1] ? ' → ' + p.bed[1] + '°' : '') : '–'}</span></div>`}`;
+  }
+}
+
+// ---------------------------------------------------------------- weather
+function dayName(iso, i) {
+  if (i === 0) return 'Today';
+  const d = new Date(iso + 'T12:00:00');
+  return d.toLocaleDateString('en-US', { weekday: 'short' });
+}
+
+function renderWeather() {
+  const w = state.weather || {};
+  const now = $('h-wx-now'), days = $('h-wx-days');
+  if (!w.ok) {
+    now.innerHTML = w.disabled ? '' : `<div class="muted hm-wx-err">${esc(w.error || 'Loading weather…')}</div>`;
+    days.innerHTML = '';
+    return;
+  }
+  const c = w.current;
+  now.innerHTML = `${wxIcon(c.condition, 'wx-big')}
+    <div><div class="hm-temp">${c.temp ?? '–'}<span>${esc(c.unit || '°')}</span></div>
+      <div class="hm-cond">${esc(WX_NAMES[c.condition] || c.condition)}</div>
+      <div class="hm-meta">${c.feels != null ? 'Feels ' + c.feels + '°' : ''}${c.humidity != null ? ' · ' + c.humidity + '% humidity' : ''}${c.wind ? ' · ' + esc(c.wind) : ''}</div></div>`;
+  days.innerHTML = (w.daily || []).slice(0, 6).map((d, i) => `
+    <div class="hm-day">
+      <div class="hm-dname">${dayName(d.date, i)}</div>
+      ${wxIcon(d.condition)}
+      <div class="hm-hilo"><b>${d.hi ?? '–'}°</b> <span>${d.lo ?? '–'}°</span></div>
+      <div class="hm-precip">${d.precip ? '💧 ' + d.precip + '%' : '&nbsp;'}</div>
+    </div>`).join('');
 }
 
 async function printer(action) {
@@ -248,6 +289,7 @@ function applyKey(key, value) {
   state[key] = value;
   if (key === 'printer') { renderPrinter(); if (window.PP) PP.render(value); }
   if (key === 'ha') renderTiles();
+  if (key === 'weather') renderWeather();
   if (key === 'health' || key === 'printer') markHealth();
   if (key === 'screen_on') renderBlank();
 }
@@ -289,10 +331,12 @@ function esc(s) {
 
 function tickClock() {
   const now = new Date();
-  const t = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  $('clock').textContent = t;
-  $('h-time').textContent = t;
-  $('h-date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  const h24 = !!(cfg && cfg.display.clock_24h);
+  const t = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: !h24 });
+  $('clock').textContent = t.replace(/\s?[AP]M$/, '');
+  const [hm, ap] = t.split(' ');
+  $('h-time').innerHTML = esc(hm) + (ap ? `<span class="ampm">${ap}</span>` : '');
+  $('h-date').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 }
 
 document.addEventListener('contextmenu', (e) => e.preventDefault());

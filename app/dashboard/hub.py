@@ -16,6 +16,7 @@ class Hub:
             "screen_on": True,
             "printer": {"online": False},
             "ha": {},
+            "weather": {},
             "health": {},
             "idle_seconds": 0,
         }

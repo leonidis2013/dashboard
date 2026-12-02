@@ -31,3 +31,32 @@ function icon(name, label) {
   }
   return `<svg viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 }
+
+// Weather icons (colored, 48x48) keyed by Home Assistant condition names.
+const WX_CLOUD = '<path d="M14 36h21a8 8 0 0 0 0-16 11 11 0 0 0-21.2 3A6.6 6.6 0 0 0 14 36z" fill="#9aa7b6"/>';
+const WX_SUN = (cx, cy, r) => `<g stroke="#f5b83d" stroke-width="2.6" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315]
+  .map((a) => { const t = a * Math.PI / 180; return `<line x1="${cx + Math.cos(t) * (r + 4)}" y1="${cy + Math.sin(t) * (r + 4)}" x2="${cx + Math.cos(t) * (r + 8)}" y2="${cy + Math.sin(t) * (r + 8)}"/>`; }).join('')}</g><circle cx="${cx}" cy="${cy}" r="${r}" fill="#f5b83d"/>`;
+const WX_DROPS = (n) => Array.from({ length: n }, (_, i) => `<line x1="${17 + i * 7}" y1="39" x2="${14 + i * 7}" y2="45" stroke="#4fa3ff" stroke-width="2.6" stroke-linecap="round"/>`).join('');
+const WX = {
+  'sunny': WX_SUN(24, 24, 9),
+  'clear-night': '<path d="M30 8a15 15 0 1 0 10 26A13 13 0 0 1 30 8z" fill="#c9d4f2"/>',
+  'partlycloudy': WX_SUN(17, 17, 7) + WX_CLOUD,
+  'cloudy': WX_CLOUD,
+  'fog': WX_CLOUD + '<g stroke="#9aa7b6" stroke-width="2.6" stroke-linecap="round"><line x1="10" y1="41" x2="38" y2="41"/><line x1="14" y1="46" x2="34" y2="46"/></g>',
+  'rainy': WX_CLOUD + WX_DROPS(3),
+  'pouring': WX_CLOUD + WX_DROPS(4),
+  'snowy': WX_CLOUD + '<g fill="#e8f1ff"><circle cx="17" cy="42" r="2.3"/><circle cx="25" cy="45" r="2.3"/><circle cx="33" cy="42" r="2.3"/></g>',
+  'snowy-rainy': WX_CLOUD + WX_DROPS(2) + '<circle cx="33" cy="43" r="2.3" fill="#e8f1ff"/>',
+  'hail': WX_CLOUD + '<g fill="#d7e6ff"><circle cx="18" cy="42" r="2.6"/><circle cx="30" cy="44" r="2.6"/></g>',
+  'lightning': WX_CLOUD + '<path d="M25 30l-6 9h5l-3 8 9-11h-5l3-6z" fill="#f5d33d"/>',
+  'lightning-rainy': WX_CLOUD + WX_DROPS(2) + '<path d="M29 30l-5 8h4l-2 7 8-10h-5l3-5z" fill="#f5d33d"/>',
+  'windy': '<g stroke="#9aa7b6" stroke-width="2.8" stroke-linecap="round" fill="none"><path d="M6 18h24a5 5 0 1 0-5-5"/><path d="M6 26h32a5 5 0 1 1-5 5"/><path d="M6 34h18"/></g>',
+};
+WX['windy-variant'] = WX.windy;
+WX['exceptional'] = '<circle cx="24" cy="24" r="16" fill="none" stroke="#f85149" stroke-width="3"/><path d="M24 15v11M24 31v2" stroke="#f85149" stroke-width="3.2" stroke-linecap="round"/>';
+const WX_NAMES = { 'sunny': 'Sunny', 'clear-night': 'Clear', 'partlycloudy': 'Partly cloudy', 'cloudy': 'Cloudy', 'fog': 'Fog',
+  'rainy': 'Rain', 'pouring': 'Heavy rain', 'snowy': 'Snow', 'snowy-rainy': 'Sleet', 'hail': 'Hail', 'lightning': 'Lightning',
+  'lightning-rainy': 'Thunderstorms', 'windy': 'Windy', 'windy-variant': 'Windy', 'exceptional': 'Severe weather' };
+function wxIcon(cond, cls) {
+  return `<svg viewBox="0 0 48 48" class="${cls || 'wx'}">${WX[cond] || WX.cloudy}</svg>`;
+}

@@ -6,6 +6,7 @@ import json
 import os
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
 DATA_DIR = Path(os.environ.get("DASHBOARD_DATA", "/data"))
 CONFIG_FILE = DATA_DIR / "config.json"
@@ -14,13 +15,14 @@ MASK = "********"
 
 DEFAULTS: dict = {
     "panel": {"id": "panel1", "name": "Voron Panel"},
+    # Each machine is entered once, as an app. type: "web" | "printer" | "homeassistant".
+    # The printer app's address is also where Moonraker is reached; the Home Assistant
+    # app's address is used for tiles and auto-login.
     "apps": [
-        {"id": "fluidd", "name": "Fluidd", "icon": "cube",
+        {"id": "printer", "name": "Printer", "icon": "printer", "type": "printer",
          "url": "http://voron.local/", "keep_loaded": False},
-        {"id": "ha", "name": "Home", "icon": "house",
-         "url": "http://homeassistant.local:8123/lovelace/0?kiosk", "keep_loaded": True},
-        {"id": "camera", "name": "Camera", "icon": "camera",
-         "url": "http://voron.local/webcam/?action=stream", "keep_loaded": False},
+        {"id": "ha", "name": "HA", "icon": "house", "type": "homeassistant",
+         "url": "http://homeassistant.local:8123/", "keep_loaded": True},
     ],
     "tiles": [
         # {"entity_id": "sensor.outdoor_temperature", "label": "Outside", "type": "sensor"},
@@ -28,6 +30,7 @@ DEFAULTS: dict = {
     ],
     "display": {
         "home_page": "home",
+        "clock_24h": False,
         "idle_home_seconds": 300,
         "idle_screen_off_seconds": 900,
         "rotation": 0,
@@ -37,7 +40,7 @@ DEFAULTS: dict = {
         "night_off_start": "",
         "night_off_end": "",
     },
-    "moonraker": {"enabled": True, "url": "http://voron.local:7125", "hold_to_confirm_ms": 1000,
+    "moonraker": {"hold_to_confirm_ms": 1000,
                   "printer_page": True,
                   "presets": [
                       {"name": "PLA", "extruder": 215, "heater_bed": 60},
@@ -45,8 +48,9 @@ DEFAULTS: dict = {
                       {"name": "ABS", "extruder": 255, "heater_bed": 105},
                       {"name": "ASA", "extruder": 260, "heater_bed": 105},
                   ]},
-    "homeassistant": {"enabled": False, "url": "http://homeassistant.local:8123", "token": "",
-                      "autologin": False},
+    "homeassistant": {"token": "", "autologin": False},
+    "weather": {"enabled": True, "source": "auto", "entity_id": "",
+                "latitude": "", "longitude": "", "units": "F"},
     "mqtt": {"enabled": False, "host": "homeassistant.local", "port": 1883,
              "username": "", "password": "", "discovery_prefix": "homeassistant"},
     "updates": {"repo": "leonidis2013/dashboard", "branch": "main"},
@@ -75,10 +79,57 @@ class Config:
                 self.data = _merge(DEFAULTS, json.loads(CONFIG_FILE.read_text()))
             except (OSError, ValueError):
                 pass
-        # 'printer' is now the built-in touch Printer page: move an old app with that id aside.
-        for a in self.data["apps"]:
-            if a.get("id") == "printer":
-                a["id"] = "fluidd"
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """v1.6: printer / Home Assistant addresses now live only on their app."""
+        apps = self.data["apps"]
+        old_mr = self.data["moonraker"].pop("url", None)
+        self.data["moonraker"].pop("enabled", None)
+        old_ha = self.data["homeassistant"].pop("url", None)
+        self.data["homeassistant"].pop("enabled", None)
+        if any("type" in a for a in apps):
+            for a in apps:
+                a.setdefault("type", "web")
+            return
+        mr_host = (urlsplit(old_mr).hostname or "") if old_mr else ""
+        ha_host = (urlsplit(old_ha).hostname or "") if old_ha else ""
+        for a in apps:
+            a["type"] = "web"
+        def pick(test):
+            return next((a for a in apps if a["type"] == "web" and test(a)), None)
+        pr = pick(lambda a: mr_host and urlsplit(a["url"]).hostname == mr_host) or \
+            pick(lambda a: any(k in (a["id"] + a["name"] + a["url"]).lower()
+                               for k in ("voron", "fluidd", "mainsail", "klipper", "printer")))
+        if pr:
+            pr["type"] = "printer"
+        ha = pick(lambda a: ha_host and urlsplit(a["url"]).hostname == ha_host) or \
+            pick(lambda a: urlsplit(a["url"]).port == 8123 or "homeassistant" in a["url"])
+        if ha:
+            ha["type"] = "homeassistant"
+        if self.data != self._saved_copy():
+            self.save()
+
+    def _saved_copy(self) -> dict:
+        try:
+            return json.loads(CONFIG_FILE.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    # The single printer / Home Assistant app --------------------------------
+    def app_of(self, kind: str) -> dict | None:
+        return next((a for a in self.data["apps"] if a.get("type") == kind), None)
+
+    def printer_url(self) -> str:
+        a = self.app_of("printer")
+        return a["url"] if a else ""
+
+    def ha_url(self) -> str:
+        a = self.app_of("homeassistant")
+        if not a:
+            return ""
+        p = urlsplit(a["url"])
+        return f"{p.scheme}://{p.netloc}"
 
     def save(self) -> None:
         with self._lock:
@@ -101,9 +152,10 @@ class Config:
             "panel": self.data["panel"],
             "apps": self.data["apps"],
             "tiles": self.data["tiles"],
-            "display": {k: self.data["display"][k] for k in ("home_page",)},
-            "moonraker": {k: self.data["moonraker"][k] for k in
-                          ("enabled", "hold_to_confirm_ms", "printer_page", "presets")},
+            "display": {k: self.data["display"][k] for k in ("home_page", "clock_24h")},
+            "moonraker": {"enabled": bool(self.app_of("printer")),
+                          **{k: self.data["moonraker"][k] for k in
+                             ("hold_to_confirm_ms", "printer_page", "presets")}},
         }
 
     def update(self, incoming: dict) -> None:
@@ -113,6 +165,7 @@ class Config:
             if merged.get(sec, {}).get(key) == MASK:
                 merged[sec][key] = self.data.get(sec, {}).get(key, "")
         self.data = merged
+        self._migrate()  # also handles restoring an older backup
         self.save()
 
     def full_export(self) -> dict:
