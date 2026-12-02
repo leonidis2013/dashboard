@@ -14,7 +14,6 @@ async function loadConfig() {
   cfg = await r.json();
   buildNav();
   renderTiles();
-  $('estop').hidden = !cfg.moonraker.enabled;
   show(state.page, false);
 }
 
@@ -29,7 +28,7 @@ function buildNav() {
     const b = document.createElement('button');
     b.className = 'app-btn';
     b.dataset.page = a.id;
-    b.innerHTML = icon(a.icon, a.name) + `<span>${esc(a.name)}</span>`;
+    b.innerHTML = `<span class="light"></span>` + icon(a.icon, a.name) + `<span class="name">${esc(a.name)}</span>`;
     b.addEventListener('click', () => show(a.id, true));
     box.appendChild(b);
   }
@@ -100,13 +99,12 @@ function applyHealth(id) {
 }
 
 function markHealth() {
+  // Each rail button gets a status light: green when the app answers, gray when it doesn't.
   document.querySelectorAll('.app-btn').forEach((b) => {
-    b.querySelector('.down')?.remove();
-    if (state.health[b.dataset.page] === false) {
-      const d = document.createElement('span');
-      d.className = 'down';
-      b.appendChild(d);
-    }
+    const id = b.dataset.page;
+    const down = id !== 'home' && state.health[id] === false;
+    b.classList.toggle('down', down);
+    b.title = down ? 'Not available' : '';
   });
   Object.keys(frames).forEach(applyHealth);
 }
@@ -136,6 +134,10 @@ function renderPrinter() {
   $('b-pause').hidden = st !== 'printing';
   $('b-resume').hidden = st !== 'paused';
   $('b-cancel').hidden = !active;
+  // The top bar only appears while a print is running or paused.
+  $('strip').hidden = !active;
+  // E-stop only when the printer is connected (it can't do anything otherwise).
+  $('estop').hidden = !(cfg?.moonraker.enabled && p.online && p.klippy === 'ready');
 
   const card = $('h-printer');
   card.hidden = !cfg?.moonraker.enabled;
