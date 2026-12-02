@@ -38,6 +38,9 @@
   #savebar { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0; border-top: 1px solid var(--line); display: none; gap: 10px; align-items: center; }
   #savebar.show { display: flex; }
   #toast { position: fixed; right: 20px; bottom: 20px; background: var(--panel-2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; display: none; }
+  #rv-wrap { position: relative; background: #000; border-radius: 10px; border: 1px solid var(--line); outline: none; min-height: 160px; display: flex; justify-content: center; }
+  #rv-wrap:focus { border-color: var(--accent); }
+  #rv { max-width: 100%; max-height: 78vh; display: block; cursor: crosshair; touch-action: none; user-select: none; }
   .login { max-width: 360px; margin: 12vh auto; }
   .login input { width: 100%; margin: 6px 0 12px; }
   code { font-family: var(--mono); font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 5px; }
@@ -60,6 +63,7 @@
   </header>
   <div class="tabs" id="tabs">
     <button data-tab="status" class="active">Status</button>
+    <button data-tab="remote">Remote</button>
     <button data-tab="apps">Apps</button>
     <button data-tab="tiles">Home tiles</button>
     <button data-tab="display">Display</button>
@@ -99,6 +103,28 @@
         <button class="btn small" id="shot-btn">Refresh</button></div>
       <img id="shot" alt="Screenshot of the panel">
       <p class="hint" id="shot-msg"></p>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-remote">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2>Remote control <span id="rv-state" class="muted" style="font-weight:400"></span></h2>
+        <div class="row">
+          <button class="btn small" data-rkey="Escape">Esc</button>
+          <button class="btn small" data-rkey="Tab">Tab</button>
+          <button class="btn small" data-rkey="Backspace">⌫</button>
+          <button class="btn small" data-rkey="Enter">Enter</button>
+          <button class="btn small" id="rv-reload">Reload launcher</button>
+        </div>
+      </div>
+      <div id="rv-wrap" tabindex="0"><img id="rv" alt="Live view of the panel" draggable="false"></div>
+      <div class="row" style="margin-top:10px">
+        <input id="rv-text" placeholder="Type text to send to the focused field…" style="flex:1">
+        <button class="btn" id="rv-send">Send text</button>
+      </div>
+      <p class="hint">Click the picture to tap, drag to scroll or swipe, use the mouse wheel to scroll. Click the picture first, then type on your keyboard to send keys.
+        While you’re connected the panel’s screen stays on and won’t go back to the home page.</p>
     </div>
   </section>
 

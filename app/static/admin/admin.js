@@ -270,3 +270,79 @@ $('pw-btn').onclick = async () => {
 $('logout').onclick = async () => { await post('/api/auth/logout'); location.reload(); };
 
 boot();
+
+// ---------------------------------------------------------------- remote control
+const remote = { ws: null, down: false, lastMove: 0 };
+
+function rvState(text) { $('rv-state').textContent = text ? '· ' + text : ''; }
+function rvSend(m) { if (remote.ws && remote.ws.readyState === 1) remote.ws.send(JSON.stringify(m)); }
+
+function rvConnect() {
+  if (remote.ws) return;
+  rvState('connecting…');
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/remote');
+  remote.ws = ws;
+  ws.onopen = () => rvState('live');
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.t === 'frame') $('rv').src = 'data:image/jpeg;base64,' + m.data;
+    else if (m.t === 'error') rvState('error: ' + m.message);
+  };
+  ws.onclose = () => {
+    const wasMe = remote.ws === ws;
+    remote.ws = null;
+    if (wasMe && $('tab-remote').classList.contains('active')) { rvState('reconnecting…'); setTimeout(rvConnect, 2000); }
+    else rvState('');
+  };
+}
+function rvDisconnect() { const ws = remote.ws; remote.ws = null; if (ws) ws.close(); rvState(''); }
+
+$('tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.tab === 'remote') rvConnect(); else rvDisconnect();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) rvDisconnect();
+  else if ($('tab-remote').classList.contains('active')) rvConnect();
+});
+
+function rvPos(e) {
+  const r = $('rv').getBoundingClientRect();
+  return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+           y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+}
+const img = $('rv');
+img.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); $('rv-wrap').focus();
+  img.setPointerCapture(e.pointerId); remote.down = true;
+  rvSend({ t: 'mouse', type: 'mousePressed', ...rvPos(e) });
+});
+img.addEventListener('pointermove', (e) => {
+  const now = performance.now();
+  if (now - remote.lastMove < 33) return; // ~30 moves/s is plenty
+  remote.lastMove = now;
+  rvSend({ t: 'mouse', type: 'mouseMoved', down: remote.down, ...rvPos(e) });
+});
+const rvUp = (e) => {
+  if (!remote.down) return;
+  remote.down = false;
+  rvSend({ t: 'mouse', type: 'mouseReleased', ...rvPos(e) });
+};
+img.addEventListener('pointerup', rvUp);
+img.addEventListener('pointercancel', rvUp);
+img.addEventListener('wheel', (e) => { e.preventDefault(); rvSend({ t: 'wheel', dx: e.deltaX, dy: e.deltaY, ...rvPos(e) }); }, { passive: false });
+img.addEventListener('contextmenu', (e) => e.preventDefault());
+
+$('rv-wrap').addEventListener('keydown', (e) => {
+  const mods = (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) rvSend({ t: 'text', text: e.key });
+  else rvSend({ t: 'key', key: e.key, mods });
+  e.preventDefault();
+});
+document.querySelectorAll('[data-rkey]').forEach((b) =>
+  b.addEventListener('click', () => rvSend({ t: 'key', key: b.dataset.rkey, mods: 0 })));
+$('rv-send').onclick = () => { rvSend({ t: 'text', text: $('rv-text').value }); $('rv-text').value = ''; };
+$('rv-text').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('rv-send').click(); });
+$('rv-reload').onclick = () => post('/api/system/reload').then(() => {
+  toast('Launcher reloaded'); rvDisconnect(); setTimeout(() => { $('rv') && rvConnect(); }, 2500);
+});

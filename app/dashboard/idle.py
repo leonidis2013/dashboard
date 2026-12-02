@@ -14,6 +14,7 @@ from .config import config
 from .hub import hub
 
 _awake_since = time.monotonic()
+remote_sessions = 0  # while someone is remote-controlling, never blank or go home
 
 
 async def set_screen(on: bool) -> dict:
@@ -41,6 +42,7 @@ def _night() -> bool:
 
 
 async def loop() -> None:
+    global _awake_since
     prev_idle = 0.0
     while True:
         await asyncio.sleep(1)
@@ -52,6 +54,10 @@ async def loop() -> None:
         touched = idle < prev_idle
         prev_idle = idle
         d = config.data["display"]
+
+        if remote_sessions > 0:
+            _awake_since = time.monotonic()
+            continue
 
         if not hub.state["screen_on"]:
             if touched:

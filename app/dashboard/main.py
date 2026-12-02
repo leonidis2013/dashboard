@@ -74,6 +74,30 @@ async def ws_endpoint(ws: WebSocket):
         hub.disconnect(ws)
 
 
+@app.websocket("/ws/remote")
+async def ws_remote(ws: WebSocket):
+    """Admin-only live view + control of the touchscreen (troubleshooting)."""
+    if not auth.valid_session(ws.cookies.get(auth.COOKIE)):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    idle.remote_sessions += 1
+    try:
+        if not hub.state["screen_on"]:
+            await actions.screen(True)  # the browser stops painting while the screen is off
+        await cdp.remote_session(ws)
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        try:
+            await ws.send_text(json.dumps({"t": "error", "message": str(e)}))
+            await ws.close()
+        except Exception:
+            pass
+    finally:
+        idle.remote_sessions -= 1
+
+
 @app.get("/api/launcher", dependencies=[panel])
 async def launcher_config():
     return config.launcher_view()
