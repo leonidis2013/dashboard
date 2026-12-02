@@ -304,6 +304,7 @@ async function refreshStatus() {
   $('ha-login-state').innerHTML = cfg.homeassistant.autologin
     ? `<br>Auto-login: <b style="color:${hl.state === 'ok' ? 'var(--ok)' : hl.state === 'paused' ? 'var(--bad)' : 'var(--muted)'}">${esc(hl.detail || 'waiting for Home Assistant to open on the panel')}</b>`
     : '';
+  document.querySelector('#tabs button[data-tab="updates"]').classList.toggle('has-update', !!(s.latest && s.latest !== s.version));
   const row = $('update-row');
   row.innerHTML = s.latest && s.latest !== s.version
     ? `<span>Update available: <b>v${esc(s.latest)}</b></span><button class="btn primary" data-goto="updates">Open Updates</button>`
@@ -489,6 +490,9 @@ async function refreshUpdates() {
   if (o && o.count) $('os-list').textContent = o.packages.join(', ');
   $('os-reboot-now').hidden = !(u.reboot_required || (o && o.reboot_required));
   ['app-check', 'app-update', 'app-force', 'os-check', 'os-install'].forEach((id) => ($(id).disabled = running || !u.host_helper));
+  // Update buttons stay the normal color unless something is actually waiting.
+  $('app-update').classList.toggle('primary', !!(u.latest && u.latest !== u.version));
+  $('os-install').classList.toggle('primary', !!(o && o.count));
   schedUpdates(running ? 1500 : 10000);
 }
 

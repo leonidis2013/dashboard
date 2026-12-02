@@ -25,7 +25,7 @@ function allPages() {
 
 function buildNav() {
   const sb = $('settings-btn');
-  sb.innerHTML = icon('settings', 'Settings') + '<span class="name">Settings</span>';
+  sb.innerHTML = '<span class="light"></span>' + icon('settings', 'Settings') + '<span class="name">Settings</span>';
   sb.onclick = () => show('settings', true);
   const box = $('apps');
   box.innerHTML = '';

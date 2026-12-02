@@ -51,6 +51,7 @@
   .steps li.fail { color: var(--bad); font-weight: 600; }
   .steps .mark { width: 20px; text-align: center; }
   pre#job-log { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 300px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+  .tabs button.has-update::after { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-left: 7px; vertical-align: middle; }
   .login { max-width: 360px; margin: 12vh auto; }
   .login input { width: 100%; margin: 6px 0 12px; }
   code { font-family: var(--mono); font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 5px; }
@@ -248,7 +249,7 @@
         <div id="app-changes" class="hint"></div>
         <div class="row" style="margin-top:12px">
           <button class="btn" id="app-check">Check for updates</button>
-          <button class="btn primary" id="app-update">Update now</button>
+          <button class="btn" id="app-update">Update now</button>
           <button class="btn small" id="app-force" title="Rebuild even if nothing changed">Reinstall</button>
         </div>
         <p class="hint">Updates download from GitHub, rebuild the app and refresh the panel by themselves.</p>
@@ -260,7 +261,7 @@
         <label class="check" style="margin-top:12px"><input type="checkbox" id="os-reboot" checked> Reboot automatically if the update needs it</label>
         <div class="row" style="margin-top:12px">
           <button class="btn" id="os-check">Check for updates</button>
-          <button class="btn primary" id="os-install">Install updates</button>
+          <button class="btn" id="os-install">Install updates</button>
           <button class="btn danger" id="os-reboot-now" hidden>Reboot now</button>
         </div>
         <p class="hint">Installs Raspberry Pi OS updates (including Chromium and Docker) and refreshes the app’s base image. Takes a few minutes; the panel keeps working meanwhile.</p>

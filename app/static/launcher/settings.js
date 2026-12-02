@@ -55,7 +55,7 @@ const SETTINGS = (() => {
           <div id="st-changes" class="st-changes"></div>
           <div class="pp-row wrap">
             <button class="pp-btn" id="st-app-check">Check for updates</button>
-            <button class="pp-btn hold primary" id="st-app-update">Update now<small>hold</small></button>
+            <button class="pp-btn hold" id="st-app-update">Update now<small>hold</small></button>
           </div>
         </div>
 
@@ -65,7 +65,7 @@ const SETTINGS = (() => {
           <label class="st-check"><input type="checkbox" id="st-os-reboot" checked> Reboot automatically if needed</label>
           <div class="pp-row wrap">
             <button class="pp-btn" id="st-os-check">Check for updates</button>
-            <button class="pp-btn hold primary" id="st-os-install">Install updates<small>hold</small></button>
+            <button class="pp-btn hold" id="st-os-install">Install updates<small>hold</small></button>
           </div>
         </div>
 
@@ -158,6 +158,9 @@ const SETTINGS = (() => {
       <span>Updates</span><b>${o ? (o.count ? o.count + ' available' + (o.reboot_likely ? ' · needs reboot' : '') : 'none') : '–'}</b>
       <span>Reboot</span><b class="${needReboot ? 'warn' : ''}">${needReboot ? 'needed' : 'not needed'}</b>`;
     ['#st-app-check', '#st-app-update', '#st-os-check', '#st-os-install'].forEach((id) => (q(id).disabled = running || !u.host_helper));
+    q('#st-app-update').classList.toggle('primary', !!(u.latest && u.latest !== u.version));
+    q('#st-os-install').classList.toggle('primary', !!(o && o.count));
+    markGear(u);
     S.timer = setTimeout(refresh, running ? 1500 : 8000);
   }
 
@@ -177,6 +180,17 @@ const SETTINGS = (() => {
     } catch { /* ignore */ }
     S.infoTimer = setTimeout(refreshInfo, 10000);
   }
+
+  // Small teal light on the Settings gear when an update is waiting.
+  function markGear(u) {
+    const avail = (u.latest && u.latest !== u.version) || (u.os && u.os.count);
+    $('settings-btn').classList.toggle('has-update', !!avail);
+  }
+  async function poll() {
+    try { markGear(await api('/api/updates')); } catch { /* ignore */ }
+  }
+  setTimeout(poll, 5000);
+  setInterval(poll, 15 * 60 * 1000);
 
   function onShow() {
     if (!S.built) build();
