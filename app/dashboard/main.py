@@ -38,6 +38,17 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="dashboard", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def no_stale_static(request: Request, call_next):
+    """Make the kiosk re-check CSS/JS on every load so updates show up without a hard reload."""
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 admin = Depends(auth.require_admin)
 panel = Depends(auth.require_kiosk_or_admin)
 
