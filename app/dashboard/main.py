@@ -277,6 +277,18 @@ async def alert(body: dict):
     return {"ok": True}
 
 
+@app.get("/api/health", dependencies=[admin])
+async def app_health():
+    return health.details
+
+
+@app.post("/api/health/test", dependencies=[admin])
+async def app_health_test(body: dict):
+    """Check one URL right now (works for unsaved edits in the Apps tab)."""
+    async with health.client() as c:
+        return await health.check_url(c, str(body.get("url", "")).strip())
+
+
 @app.post("/api/test/homeassistant", dependencies=[admin])
 async def test_ha():
     return await homeassistant.test()

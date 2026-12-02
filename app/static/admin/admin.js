@@ -151,13 +151,75 @@ function renderApps() {
       cellInput(a, 'id', { onChange: renderPageSelects }),
       cellInput(a, 'name', { onChange: renderPageSelects }),
       cellInput(a, 'icon', { options: Object.keys(ICONS) }),
-      cellInput(a, 'url', { placeholder: 'http://…' }),
+      cellInput(a, 'url', { placeholder: 'http://…', onChange: paintHealth }),
       cellInput(a, 'keep_loaded', { type: 'checkbox' }),
     );
     const td = document.createElement('td'); td.appendChild(moveBtns(cfg.apps, i, () => { renderApps(); renderPageSelects(); }));
     tr.appendChild(td); body.appendChild(tr);
+
+    const hr = document.createElement('tr');
+    hr.className = 'health-row';
+    const hc = document.createElement('td'); hc.colSpan = 6;
+    hc.innerHTML = `<div class="health"><span class="health-text"></span><button class="btn small">Test now</button></div>`;
+    hc.querySelector('button').onclick = async () => {
+      hc.querySelector('.health-text').innerHTML = '<span class="dot"></span> Testing…';
+      try { appTests.set(a, { ...(await post('/api/health/test', { url: a.url })), url: a.url, manual: true }); }
+      catch (e) { appTests.set(a, { ok: false, error: e.message, url: a.url, manual: true }); }
+      paintHealth();
+    };
+    hr.appendChild(hc); body.appendChild(hr);
+    healthCells.set(a, hc);
   });
+  paintHealth();
 }
+
+// ---------------------------------------------------------------- per-app health
+const appTests = new WeakMap(); // app object -> result of "Test now"
+const healthCells = new WeakMap(); // app object -> its health table cell
+let savedHealth = {};
+let savedUrls = {};
+
+function healthHtml(r) {
+  if (!r) return '<span class="dot"></span> <span class="muted">Not checked yet</span>';
+  const when = r.checked ? ` <span class="muted">· ${r.manual ? 'tested' : 'checked'} ${new Date(r.checked * 1000).toLocaleTimeString()}</span>` : '';
+  if (!r.ok) return `<span class="dot bad"></span> <b>Offline</b> · ${esc(r.error || 'HTTP ' + r.status)}${when}`;
+  const parts = [`HTTP ${r.status}`, `${r.ms} ms`];
+  if (r.final_url && r.final_url.replace(/\/$/, '') !== (r.url || '').replace(/\/$/, '') && r.manual)
+    parts.push('→ ' + esc(r.final_url));
+  if (r.frame_blocked)
+    return `<span class="dot warn"></span> <b>Reachable, but it refuses to show inside the panel</b> · ${esc(r.frame_blocked)}` +
+      ` · ${parts.join(' · ')}${when}<div class="hint">The site sends a header that blocks framing. For Home Assistant set <code>http: use_x_frame_options: false</code> and restart it; for other sites remove the header in their own config or your proxy.</div>`;
+  if (r.status >= 400)
+    return `<span class="dot warn"></span> <b>Reachable, but returned an error</b> · ${parts.join(' · ')}${when}<div class="hint">Check the path in the URL.</div>`;
+  return `<span class="dot ok"></span> <b>Online</b> · ${parts.join(' · ')}${when}`;
+}
+
+function paintHealth() {
+  if (!cfg) return;
+  for (const a of cfg.apps) {
+    const cell = healthCells.get(a); if (!cell) continue;
+    const test = appTests.get(a);
+    let r;
+    if (test && test.url === a.url) r = test;
+    else if (savedUrls[a.id] === a.url) r = savedHealth[a.id];
+    else r = null;
+    const txt = cell.querySelector('.health-text');
+    txt.innerHTML = r || savedUrls[a.id] === a.url ? healthHtml(r)
+      : '<span class="dot"></span> <span class="muted">URL changed — press Test now, or save to start automatic checks</span>';
+  }
+}
+
+async function refreshHealth() {
+  if (!$('tab-apps').classList.contains('active')) return;
+  try {
+    savedHealth = await api('/api/health');
+    const saved = await api('/api/config');
+    savedUrls = Object.fromEntries(saved.apps.map((x) => [x.id, x.url]));
+    paintHealth();
+  } catch { /* ignore */ }
+}
+setInterval(refreshHealth, 5000);
+$('tabs').addEventListener('click', (e) => { if (e.target.closest('button')?.dataset.tab === 'apps') refreshHealth(); });
 $('add-app').onclick = () => {
   cfg.apps.push({ id: 'app' + (cfg.apps.length + 1), name: 'New app', icon: 'globe', url: 'http://', keep_loaded: true });
   renderApps(); renderPageSelects(); setDirty();

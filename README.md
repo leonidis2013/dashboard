@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.1.0**
+**Version 1.2.0**
 
 ## What you get
 
@@ -11,6 +11,7 @@ A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail
 - **Home page.** A clock, a printer card, and tiles from Home Assistant: sensor values, plus toggles you can tap.
 - **Idle behavior.** After a set time with no touches the panel goes back to the home page, then turns the screen off. It can also turn off overnight. Any touch wakes it, and that first touch only wakes the screen; it never presses a button.
 - **Pop-up alerts.** Send them from Home Assistant (e.g. "Print finished").
+- **Per-app health** in the Apps tab: online/offline, HTTP status, response time, and a warning when a site refuses to be shown inside the panel (X-Frame-Options / CSP). "Test now" checks a URL before you save it.
 - **Remote control** in the portal's Remote tab: watch the touchscreen live and click, scroll and type on it from any browser. It's for troubleshooting; the screen stays awake while you're connected.
 - **Admin portal** at `http://<panel>:8080/admin`, behind a password: apps, tiles, display, integrations, a live screenshot of the panel, reload / restart browser / reboot, update from GitHub, and backup/restore.
 - **MQTT device in Home Assistant.** A *Page* selector, a *Screen* switch, and *Reload* and *Reboot* buttons.
