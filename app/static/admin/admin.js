@@ -180,6 +180,19 @@ function renderSources() {
     : 'No app has the type <b>Home Assistant</b> yet — set it in the Apps tab.';
 }
 
+// Copy each table's column titles onto its cells so phones can show them as card labels.
+function labelTable(body) {
+  const heads = [...body.closest('table').querySelectorAll('thead th')].map((th) => th.textContent.trim());
+  for (const tr of body.querySelectorAll('tr:not(.health-row)')) {
+    [...tr.children].forEach((td, i) => {
+      td.dataset.label = heads[i] || '';
+      if (!heads[i]) td.classList.add('actions');
+      if (td.querySelector('input[type=checkbox]')) td.classList.add('check');
+      if (/^(URL|Entity ID)$/.test(heads[i] || '')) td.classList.add('wide');
+    });
+  }
+}
+
 function renderApps() {
   const body = $('apps-body'); body.innerHTML = '';
   cfg.apps.forEach((a, i) => {
@@ -194,7 +207,7 @@ function renderApps() {
       cellInput(a, 'keep_loaded', { type: 'checkbox' }),
     );
     const td = document.createElement('td'); td.appendChild(moveBtns(cfg.apps, i, () => { renderApps(); renderPageSelects(); }));
-    tr.appendChild(td); body.appendChild(tr);
+    tr.appendChild(td); tr.className = 'app-row'; body.appendChild(tr);
 
     const hr = document.createElement('tr');
     hr.className = 'health-row';
@@ -209,6 +222,7 @@ function renderApps() {
     hr.appendChild(hc); body.appendChild(hr);
     healthCells.set(a, hc);
   });
+  labelTable(body);
   paintHealth();
 }
 
@@ -276,6 +290,7 @@ function renderTiles() {
     const td = document.createElement('td'); td.appendChild(moveBtns(cfg.tiles, i, renderTiles));
     tr.appendChild(td); body.appendChild(tr);
   });
+  labelTable(body);
 }
 $('add-tile').onclick = () => { cfg.tiles.push({ entity_id: '', label: '', type: 'sensor' }); renderTiles(); setDirty(); };
 
@@ -289,6 +304,7 @@ function renderPresets() {
     const td = document.createElement('td'); td.appendChild(moveBtns(cfg.moonraker.presets, i, renderPresets));
     tr.appendChild(td); body.appendChild(tr);
   });
+  labelTable(body);
 }
 $('add-preset').onclick = () => { cfg.moonraker.presets.push({ name: 'New', extruder: 200, heater_bed: 60 }); renderPresets(); setDirty(); };
 
