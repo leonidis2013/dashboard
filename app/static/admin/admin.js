@@ -278,12 +278,14 @@ async function refreshStatus() {
     <span>MQTT</span><span>${cfg.mqtt.enabled ? dot(s.mqtt) + (s.mqtt ? ' running' : ' stopped') : 'off'}</span>
     <span>CPU temp</span><span>${h.cpu_temp_c ?? '–'} °C${h.throttled && h.throttled !== '0x0' ? ` · <b style="color:var(--warn)">throttled ${esc(h.throttled)}</b>` : ''}</span>
     <span>Uptime</span><span>${h.uptime_seconds ? fmtUptime(h.uptime_seconds) : '–'}</span>`;
+  const hl = s.ha_login || {};
+  $('ha-login-state').innerHTML = cfg.homeassistant.autologin
+    ? `<br>Auto-login: <b style="color:${hl.state === 'ok' ? 'var(--ok)' : hl.state === 'paused' ? 'var(--bad)' : 'var(--muted)'}">${esc(hl.detail || 'waiting for Home Assistant to open on the panel')}</b>`
+    : '';
   const row = $('update-row');
-  if (s.latest && s.latest !== s.version) {
-    row.innerHTML = `<span>Update available: <b>v${esc(s.latest)}</b></span><button class="btn primary" data-sys="update">Update now</button>`;
-  } else {
-    row.innerHTML = `<span class="muted">${s.latest ? 'Up to date' : 'Couldn’t check GitHub for updates'}</span><button class="btn small" data-sys="update">Pull &amp; rebuild anyway</button>`;
-  }
+  row.innerHTML = s.latest && s.latest !== s.version
+    ? `<span>Update available: <b>v${esc(s.latest)}</b></span><button class="btn primary" data-goto="updates">Open Updates</button>`
+    : `<span class="muted">${s.latest ? 'App is up to date' : 'Couldn’t check GitHub'}</span><button class="btn small" data-goto="updates">Updates</button>`;
 }
 
 document.addEventListener('click', async (e) => {
@@ -408,3 +410,91 @@ $('rv-text').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('rv-s
 $('rv-reload').onclick = () => post('/api/system/reload').then(() => {
   toast('Launcher reloaded'); rvDisconnect(); setTimeout(() => { $('rv') && rvConnect(); }, 2500);
 });
+
+// ---------------------------------------------------------------- updates
+const JOB_TITLES = { app_update: 'Updating dashboard', os_check: 'Checking for OS updates', os_update: 'Installing OS updates' };
+const upd = { timer: null, lastJobKey: null, startVersion: null };
+
+function openTab(name) { document.querySelector(`#tabs button[data-tab="${name}"]`)?.click(); }
+document.addEventListener('click', (e) => { const g = e.target.closest('[data-goto]'); if (g) openTab(g.dataset.goto); });
+
+function ago(ts) {
+  if (!ts) return 'never';
+  const m = Math.round((Date.now() / 1000 - ts) / 60);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(ts * 1000).toLocaleDateString();
+}
+
+function renderJob(j) {
+  const card = $('job-card');
+  if (!j) { card.hidden = true; return; }
+  card.hidden = false;
+  const running = j.state === 'running' || j.state === 'starting';
+  $('job-title').textContent = (JOB_TITLES[j.name] || j.name) + (running ? '…' : j.state === 'done' ? ' — done' : ' — failed');
+  $('job-msg').textContent = j.message || (running ? 'started ' + ago(j.started) : '');
+  $('job-steps').innerHTML = j.steps.map((st, i) => {
+    let cls = '', mark = '○';
+    if (i < j.step || j.state === 'done') { cls = 'done'; mark = '✓'; }
+    else if (i === j.step && running) { cls = 'now'; mark = '●'; }
+    else if (i === j.step && j.state === 'failed') { cls = 'fail'; mark = '✕'; }
+    return `<li class="${cls}"><span class="mark">${mark}</span>${esc(st)}</li>`;
+  }).join('');
+  $('job-log').textContent = (j.log_tail || []).join('');
+  if (j.state === 'failed') $('job-log-wrap').open = true;
+  const pre = $('job-log'); pre.scrollTop = pre.scrollHeight;
+}
+
+async function refreshUpdates() {
+  let u;
+  try { u = await api('/api/updates'); } catch { return schedUpdates(3000); } // app restarting during update
+  if (!upd.startVersion) upd.startVersion = u.version;
+  const j = u.job;
+  const running = j && (j.state === 'running' || j.state === 'starting');
+  renderJob(j);
+  // After an app update the portal itself may have changed: reload it.
+  if (j && j.name === 'app_update' && j.state === 'done' && u.version !== upd.startVersion) {
+    toast('Updated to v' + u.version + ' — reloading');
+    setTimeout(() => location.reload(), 1500);
+    return;
+  }
+  $('app-kv').innerHTML = `<span>Installed</span><span>v${esc(u.version)}</span>
+    <span>On GitHub</span><span>${u.latest ? 'v' + esc(u.latest) + (u.latest === u.version ? ' ✓' : ' — <b style="color:var(--accent)">update available</b>') : 'couldn’t check'}</span>`;
+  const o = u.os;
+  $('os-kv').innerHTML = `<span>Last checked</span><span>${ago(o && o.checked)}</span>
+    <span>Updates</span><span>${o ? (o.count ? `<b style="color:var(--accent)">${o.count} available</b>` + (o.reboot_likely ? ' · likely needs a reboot' : '') : 'none') : '–'}</span>
+    <span>Reboot</span><span>${u.reboot_required || (o && o.reboot_required) ? '<b style="color:var(--warn)">needed</b>' : 'not needed'}</span>`;
+  $('os-list-wrap').hidden = !(o && o.count);
+  if (o && o.count) $('os-list').textContent = o.packages.join(', ');
+  $('os-reboot-now').hidden = !(u.reboot_required || (o && o.reboot_required));
+  ['app-check', 'app-update', 'app-force', 'os-check', 'os-install'].forEach((id) => ($(id).disabled = running || !u.host_helper));
+  schedUpdates(running ? 1500 : 10000);
+}
+
+function schedUpdates(ms) {
+  clearTimeout(upd.timer);
+  if ($('tab-updates').classList.contains('active')) upd.timer = setTimeout(refreshUpdates, ms);
+}
+$('tabs').addEventListener('click', (e) => { if (e.target.closest('button')?.dataset.tab === 'updates') refreshUpdates(); });
+
+async function startJob(path, body = {}) {
+  try {
+    const r = await post(path, body);
+    if (r.ok === false) toast(r.error || 'Could not start', true);
+    upd.startVersion = null;
+    setTimeout(refreshUpdates, 400);
+  } catch (e) { toast(e.message, true); }
+}
+$('app-check').onclick = async () => {
+  $('app-changes').textContent = 'Checking GitHub…';
+  try {
+    const r = await post('/api/updates/app/check');
+    if (!r.ok) { $('app-changes').textContent = 'Check failed: ' + r.error; return; }
+    $('app-changes').innerHTML = r.behind
+      ? `<b>${r.behind} new change(s):</b><br>` + r.changes.map((c) => '• ' + esc(c.replace(/^\w+ /, ''))).join('<br>')
+      : 'You have the latest version.';
+  } catch (e) { $('app-changes').textContent = e.message; }
+};
+$('app-update').onclick = () => startJob('/api/updates/app');
+$('app-force').onclick = () => confirm('Rebuild and restart the app even if nothing changed?') && startJob('/api/updates/app', { force: true });
+$('os-check').onclick = () => startJob('/api/updates/os/check');
+$('os-install').onclick = () => confirm('Install operating system updates now?') && startJob('/api/updates/os/install', { reboot: $('os-reboot').checked });
+$('os-reboot-now').onclick = () => confirm('Reboot the Pi now?') && post('/api/system/reboot').then(() => toast('Rebooting'));

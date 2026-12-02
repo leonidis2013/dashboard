@@ -43,7 +43,8 @@ install -m 0755 "$DIR/kiosk/start-kiosk.sh" /usr/local/bin/dashboard-start-kiosk
 install -m 0644 "$DIR/systemd/dashboard-hostd.service" /etc/systemd/system/
 install -m 0644 "$DIR/systemd/dashboard-kiosk.service" /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now dashboard-hostd.service
+systemctl enable dashboard-hostd.service
+systemctl restart dashboard-hostd.service
 
 say "Building and starting the dashboard container"
 (cd "$DIR" && docker compose up -d --build)

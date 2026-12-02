@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 let cfg = null;
 let state = { page: 'home', screen_on: true, printer: {}, ha: {}, health: {} };
 let ws = null;
+let loadedVersion = null; // the app version this page was loaded from
 const frames = {}; // app id -> { view, iframe, url }
 
 // ---------------------------------------------------------------- config
@@ -244,6 +245,9 @@ function connect() {
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.type === 'state') {
+      // After an update the service restarts with a new version: pick up the new page.
+      if (loadedVersion && m.state.version && m.state.version !== loadedVersion) { location.reload(); return; }
+      loadedVersion = m.state.version || loadedVersion;
       for (const [k, v] of Object.entries(m.state)) if (k !== 'page') applyKey(k, v);
       show(m.state.page, false);
     } else if (m.type === 'patch') {

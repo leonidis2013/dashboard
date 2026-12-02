@@ -8,13 +8,14 @@
 Listens on a unix socket shared with the dashboard container. Standard library only.
 """
 import glob
+import hashlib
 import json
 import os
 import pwd
 import select
-import shlex
 import socket
 import subprocess
+import sys
 import threading
 import time
 
@@ -130,15 +131,259 @@ def handle(req):
     if cmd == "restart_kiosk":
         spawn("systemctl restart dashboard-kiosk.service")
         return {"ok": True}
-    if cmd == "update":
-        d = shlex.quote(INSTALL_DIR)
-        spawn(f"cd {d} && git pull --ff-only >> /var/log/dashboard-update.log 2>&1 && "
-              f"docker compose up -d --build >> /var/log/dashboard-update.log 2>&1 && "
-              f"install -m 0755 {d}/host/dashboard-hostd.py /usr/local/bin/dashboard-hostd && "
-              f"install -m 0755 {d}/kiosk/start-kiosk.sh /usr/local/bin/dashboard-start-kiosk && "
-              f"systemctl restart dashboard-hostd.service")
-        return {"ok": True, "detail": "update started; log in /var/log/dashboard-update.log"}
+    if cmd in ("update", "job_start"):
+        name = "app_update" if cmd == "update" else req.get("name")
+        return start_job(name, req.get("args") or {})
+    if cmd == "job_status":
+        return {"ok": True, "job": job_status()}
+    if cmd == "app_check":
+        return app_check()
+    if cmd == "os_last":
+        return {"ok": True, "result": os_last(),
+                "reboot_required": os.path.exists("/run/reboot-required")}
     return {"ok": False, "error": f"unknown command {cmd!r}"}
+
+
+# Jobs (updates) ---------------------------------------------------------------
+# Each job runs in its own transient systemd unit, so it survives restarts of this
+# helper and of the container it is updating. Progress goes to a small JSON file.
+JOB_FILE = os.path.join(os.path.dirname(SOCKET), "job.json")
+JOBS = {
+    "app_update": ["Check GitHub", "Download", "Rebuild app", "Restart app", "Update system files", "Finish"],
+    "os_check": ["Refresh package lists", "List updates"],
+    "os_update": ["Refresh package lists", "Install updates", "Clean up", "Refresh app base image", "Finish"],
+}
+REBOOT_PKGS = ("raspberrypi-kernel", "linux-image", "raspi-firmware", "raspberrypi-bootloader",
+               "rpi-eeprom", "libc6", "systemd", "firmware-", "linux-firmware")
+APT_ENV = {"DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_MODE": "a"}
+
+
+def _write_job(d):
+    tmp = JOB_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, JOB_FILE)
+
+
+def _read_job():
+    try:
+        with open(JOB_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def job_status():
+    j = _read_job()
+    if not j:
+        return None
+    if j.get("state") == "running" and not _alive(j.get("pid")) and time.time() - j.get("started", 0) > 10:
+        j["state"] = "failed"
+        j["message"] = "The job stopped unexpectedly"
+    try:
+        with open(j["log"], errors="replace") as f:
+            j["log_tail"] = f.readlines()[-40:]
+    except (OSError, KeyError):
+        j["log_tail"] = []
+    return j
+
+
+def start_job(name, args):
+    if name not in JOBS:
+        return {"ok": False, "error": f"unknown job {name!r}"}
+    cur = job_status()
+    if cur and cur.get("state") in ("starting", "running"):
+        return {"ok": False, "error": f"{cur['name']} is already running"}
+    log = f"/var/log/dashboard-{name.replace('_', '-')}.log"
+    _write_job({"name": name, "state": "starting", "steps": JOBS[name], "step": 0,
+                "started": time.time(), "log": log, "args": args})
+    unit = f"dashboard-job-{int(time.time())}"
+    p = subprocess.run(["systemd-run", f"--unit={unit}", "--collect", "--quiet",
+                        sys.executable, os.path.abspath(__file__), "job", name, json.dumps(args)],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        _write_job({"name": name, "state": "failed", "steps": JOBS[name], "step": 0,
+                    "started": time.time(), "log": log, "message": p.stderr.strip()})
+        return {"ok": False, "error": p.stderr.strip() or "could not start job"}
+    return {"ok": True}
+
+
+def _git(*a):
+    return subprocess.run(["git", "-C", INSTALL_DIR, *a], capture_output=True, text=True, timeout=60)
+
+
+def app_check():
+    f = _git("fetch", "--quiet", "origin")
+    if f.returncode != 0:
+        return {"ok": False, "error": (f.stderr or "git fetch failed").strip()[-300:]}
+    behind = _git("log", "--format=%h %s", "HEAD..@{u}").stdout.strip().splitlines()
+    return {"ok": True, "behind": len(behind), "changes": behind[:30]}
+
+
+class Job:
+    def __init__(self, name, args):
+        self.state = {"name": name, "state": "running", "steps": JOBS[name], "step": 0,
+                      "started": time.time(), "pid": os.getpid(), "args": args,
+                      "log": f"/var/log/dashboard-{name.replace('_', '-')}.log"}
+        self.logf = open(self.state["log"], "w")
+        self.save()
+
+    def save(self):
+        _write_job(self.state)
+
+    def step(self, i):
+        self.state["step"] = i
+        self.log(f"\n=== {JOBS[self.state['name']][i]} ===")
+        self.save()
+
+    def log(self, text):
+        self.logf.write(text.rstrip("\n") + "\n")
+        self.logf.flush()
+
+    def run(self, argv, cwd=None, env=None, check=True):
+        self.log("$ " + " ".join(argv))
+        p = subprocess.run(argv, cwd=cwd, env={**os.environ, **(env or {})},
+                           stdout=self.logf, stderr=subprocess.STDOUT, text=True)
+        if check and p.returncode != 0:
+            raise RuntimeError(f"'{' '.join(argv[:3])}' failed (exit {p.returncode})")
+        return p.returncode
+
+    def finish(self, message, **extra):
+        self.state.update(state="done", step=len(JOBS[self.state["name"]]), message=message,
+                          finished=time.time(), **extra)
+        self.log("\n" + message)
+        self.save()
+
+    def fail(self, message):
+        self.state.update(state="failed", message=message, finished=time.time())
+        self.log("\nFAILED: " + message)
+        self.save()
+
+
+def _sha(path):
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+HOST_FILES = [  # (repo path, installed path, mode)
+    ("host/dashboard-hostd.py", "/usr/local/bin/dashboard-hostd", 0o755),
+    ("kiosk/start-kiosk.sh", "/usr/local/bin/dashboard-start-kiosk", 0o755),
+    ("systemd/dashboard-hostd.service", "/etc/systemd/system/dashboard-hostd.service", 0o644),
+    ("systemd/dashboard-kiosk.service", "/etc/systemd/system/dashboard-kiosk.service", 0o644),
+]
+
+
+def job_app_update(job, args):
+    d = INSTALL_DIR
+    job.step(0)
+    job.run(["git", "-C", d, "fetch", "origin"])
+    local = _git("rev-parse", "HEAD").stdout.strip()
+    remote = _git("rev-parse", "@{u}").stdout.strip()
+    if local == remote and not args.get("force"):
+        return job.finish("Already up to date")
+    job.step(1)
+    job.run(["git", "-C", d, "pull", "--ff-only"])
+    job.step(2)
+    job.run(["docker", "compose", "build"], cwd=d)
+    job.step(3)
+    job.run(["docker", "compose", "up", "-d"], cwd=d)
+    job.step(4)
+    changed = []
+    for src, dst, mode in HOST_FILES:
+        src = os.path.join(d, src)
+        if _sha(src) != _sha(dst):
+            job.run(["install", "-m", oct(mode)[2:], src, dst])
+            changed.append(os.path.basename(dst))
+    if any(c.endswith(".service") for c in changed):
+        job.run(["systemctl", "daemon-reload"])
+    job.step(5)
+    version = open(os.path.join(d, "VERSION")).read().strip()
+    if {"dashboard-start-kiosk", "dashboard-kiosk.service"} & set(changed):
+        job.run(["systemctl", "restart", "dashboard-kiosk.service"], check=False)
+    job.finish(f"Updated to v{version}", version=version, changed=changed)
+    if {"dashboard-hostd", "dashboard-hostd.service"} & set(changed):
+        subprocess.run(["systemctl", "restart", "dashboard-hostd.service"])
+
+
+def _upgradable():
+    out = subprocess.run(["apt", "list", "--upgradable"], capture_output=True, text=True).stdout
+    return [line.split("/")[0] for line in out.splitlines() if "/" in line]
+
+
+OS_CHECK_FILE = "/var/lib/dashboard/os_check.json"
+
+
+def _save_os_check(result):
+    os.makedirs(os.path.dirname(OS_CHECK_FILE), exist_ok=True)
+    with open(OS_CHECK_FILE, "w") as f:
+        json.dump(result, f)
+
+
+def os_last():
+    try:
+        with open(OS_CHECK_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def job_os_check(job, args):
+    job.step(0)
+    job.run(["apt-get", "update"], env=APT_ENV)
+    job.step(1)
+    pkgs = _upgradable()
+    reboot = any(p.startswith(REBOOT_PKGS) for p in pkgs)
+    job.log("\n".join(pkgs) or "No updates")
+    result = {"packages": pkgs[:300], "count": len(pkgs), "reboot_likely": reboot, "checked": time.time()}
+    _save_os_check(result)
+    job.finish(f"{len(pkgs)} update(s) available" if pkgs else "System is up to date", **result)
+
+
+def job_os_update(job, args):
+    job.step(0)
+    job.run(["apt-get", "update"], env=APT_ENV)
+    pkgs = _upgradable()
+    job.step(1)
+    job.run(["apt-get", "-y", "-o", "Dpkg::Options::=--force-confdef",
+             "-o", "Dpkg::Options::=--force-confold", "full-upgrade"], env=APT_ENV)
+    job.step(2)
+    job.run(["apt-get", "-y", "autoremove", "--purge"], env=APT_ENV, check=False)
+    job.run(["apt-get", "clean"], check=False)
+    job.step(3)
+    job.run(["docker", "compose", "build", "--pull"], cwd=INSTALL_DIR, check=False)
+    job.run(["docker", "compose", "up", "-d"], cwd=INSTALL_DIR, check=False)
+    job.run(["docker", "image", "prune", "-f"], check=False)
+    job.step(4)
+    reboot = os.path.exists("/run/reboot-required") or any(p.startswith(REBOOT_PKGS) for p in pkgs)
+    if reboot and args.get("reboot"):
+        job.finish(f"Installed {len(pkgs)} update(s). Rebooting…", count=len(pkgs), reboot_required=True)
+        subprocess.run(["systemctl", "reboot"])
+        return
+    if not reboot:  # new Chromium etc. takes effect without a full reboot
+        job.run(["systemctl", "restart", "dashboard-kiosk.service"], check=False)
+    _save_os_check({"packages": [], "count": 0, "reboot_likely": False, "checked": time.time(),
+                    "reboot_required": reboot})
+    job.finish(f"Installed {len(pkgs)} update(s)" + (" — reboot needed" if reboot else ""),
+               count=len(pkgs), reboot_required=reboot)
+
+
+def run_job(name, args):
+    job = Job(name, args)
+    try:
+        {"app_update": job_app_update, "os_check": job_os_check, "os_update": job_os_update}[name](job, args)
+    except Exception as e:
+        job.fail(str(e))
 
 
 def serve_client(conn):
@@ -171,4 +416,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) >= 3 and sys.argv[1] == "job":
+        run_job(sys.argv[2], json.loads(sys.argv[3]) if len(sys.argv) > 3 else {})
+    else:
+        main()

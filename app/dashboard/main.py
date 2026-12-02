@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocke
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, auth, cdp, health, homeassistant, hostctl, idle, moonraker
+from . import actions, auth, cdp, ha_login, health, homeassistant, hostctl, idle, moonraker
 from .config import config
 from .hub import hub, loop_ref
 from .mqtt_bridge import bridge
@@ -27,8 +27,10 @@ VERSION = (ROOT / "VERSION").read_text().strip() if (ROOT / "VERSION").exists() 
 async def lifespan(_app: FastAPI):
     loop_ref["main"] = asyncio.get_running_loop()
     hub.state["page"] = config.data["display"]["home_page"]
+    hub.state["version"] = VERSION  # launcher reloads itself when this changes after an update
     tasks = [asyncio.create_task(fn()) for fn in
-             (moonraker.poll_loop, homeassistant.poll_loop, health.loop, idle.loop)]
+             (moonraker.poll_loop, homeassistant.poll_loop, health.loop, idle.loop,
+              ha_login.loop)]
     bridge.restart()
     yield
     bridge.stop()
@@ -193,6 +195,7 @@ async def auth_change(body: dict):
 async def _apply(new: dict) -> None:
     old_disp = dict(config.data["display"])
     config.update(new)
+    ha_login.reset()
     bridge.restart()
     await hub.config_changed()
     d = config.data["display"]
@@ -251,7 +254,7 @@ async def status():
     return {"version": VERSION, "latest": await _latest_version(),
             "host_helper": host.get("ok", False), "host": host.get("info", {}),
             "kiosk_browser": cdp_ok, "launchers_connected": len(hub.clients),
-            "state": hub.state, "mqtt": bridge.client is not None}
+            "state": hub.state, "mqtt": bridge.client is not None, "ha_login": ha_login.status}
 
 
 @app.get("/api/screenshot", dependencies=[admin])
@@ -279,6 +282,36 @@ async def system(action: str):
     if action not in fns:
         raise HTTPException(404)
     return await fns[action]()
+
+
+# Updates -----------------------------------------------------------------
+@app.get("/api/updates", dependencies=[admin])
+async def updates_status():
+    job = await hostctl.call("job_status", timeout=3)
+    os_last = await hostctl.call("os_last", timeout=3)
+    return {"version": VERSION, "latest": await _latest_version(),
+            "job": job.get("job"), "host_helper": job.get("ok", False),
+            "os": os_last.get("result"), "reboot_required": os_last.get("reboot_required", False)}
+
+
+@app.post("/api/updates/app/check", dependencies=[admin])
+async def updates_app_check():
+    return await hostctl.call("app_check", timeout=70)
+
+
+@app.post("/api/updates/app", dependencies=[admin])
+async def updates_app(body: dict):
+    return await actions.update(bool(body.get("force")))
+
+
+@app.post("/api/updates/os/check", dependencies=[admin])
+async def updates_os_check():
+    return await actions.os_check()
+
+
+@app.post("/api/updates/os/install", dependencies=[admin])
+async def updates_os_install(body: dict):
+    return await actions.os_update(bool(body.get("reboot")))
 
 
 @app.post("/api/alert", dependencies=[admin])

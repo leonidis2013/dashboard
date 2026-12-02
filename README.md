@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.2.2**
+**Version 1.3.0**
 
 ## What you get
 
@@ -55,7 +55,8 @@ It's safe to run again.
   http:
     use_x_frame_options: false
   ```
-- **No login screen on the panel.** Make a non-admin `panel` user in HA and allow it without a password from the panel's IP only:
+- **No login screen on the panel (recommended: token).** Make a non-admin `panel` user in HA, log in as it, and create a **long-lived access token** (Profile → Security). Paste it under **Integrations → Home Assistant**, tick **Log the panel into Home Assistant with this token**, and save. The panel signs HA in by itself. The same token feeds the home tiles. The Home Assistant URL there must match the app's address (same IP/host and port).
+- **Alternative: trusted networks.** If you'd rather not use a token, allow the `panel` user without a password from the panel's IP only:
   ```yaml
   homeassistant:
     auth_providers:
@@ -110,7 +111,14 @@ Settings live in the Docker named volume `dashboard-data`. **Don't turn on the r
 
 ## Updating
 
-Use **Update now** in the portal, or on the Pi run:
+Everything is in the portal's **Updates** tab:
+
+- **Dashboard app:** *Check for updates* lists what's new on GitHub. *Update now* downloads it, rebuilds, restarts, updates the system files if they changed, and **the panel refreshes itself**. *Reinstall* rebuilds even if nothing changed.
+- **Operating system:** *Check for updates* lists the packages. *Install updates* runs a full Raspberry Pi OS upgrade (including Chromium and Docker) and refreshes the app's base image. If *Reboot automatically* is ticked, it reboots only when the update needs it.
+
+Progress shows step by step with a live log. Updates run in their own background job, so closing the browser doesn't stop them. Logs are kept in `/var/log/dashboard-*.log`.
+
+By hand on the Pi:
 ```bash
 cd /opt/dashboard && sudo git pull && sudo ./install.sh
 ```

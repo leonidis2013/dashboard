@@ -45,6 +45,12 @@
   .health { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; font-size: 14px; }
   .health-text { flex: 1; }
   .health .hint { margin: 4px 0 0; }
+  .steps { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 6px; }
+  .steps li { display: flex; gap: 10px; align-items: center; color: var(--muted); }
+  .steps li.done { color: var(--text); } .steps li.now { color: var(--accent); font-weight: 600; }
+  .steps li.fail { color: var(--bad); font-weight: 600; }
+  .steps .mark { width: 20px; text-align: center; }
+  pre#job-log { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 300px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
   .login { max-width: 360px; margin: 12vh auto; }
   .login input { width: 100%; margin: 6px 0 12px; }
   code { font-family: var(--mono); font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 5px; }
@@ -72,6 +78,7 @@
     <button data-tab="tiles">Home tiles</button>
     <button data-tab="display">Display</button>
     <button data-tab="integrations">Integrations</button>
+    <button data-tab="updates">Updates</button>
     <button data-tab="system">Backup &amp; account</button>
   </div>
 
@@ -203,7 +210,10 @@
         <label>Long-lived access token <input type="password" data-k="homeassistant.token"></label>
       </div>
       <div class="row" style="margin-top:10px"><button class="btn" id="test-ha">Test connection</button><span id="test-ha-msg" class="muted"></span></div>
-      <p class="hint">Create a separate non-admin user for the panel in Home Assistant and make the token there.</p>
+      <label class="check" style="margin-top:12px"><input type="checkbox" data-k="homeassistant.autologin"> Log the panel into Home Assistant with this token (no login screen)</label>
+      <p class="hint">Create a separate <b>non-admin</b> user called <code>panel</code> in Home Assistant, log in as it, then Profile → Security → <b>Long-lived access tokens</b> → Create token. Paste it above.
+        The same token feeds the home tiles and, with auto-login on, signs in any app on the rail whose address matches the URL above (same IP/host and port) — no <code>trusted_networks</code> needed.
+        <span id="ha-login-state"></span></p>
     </div>
     <div class="card">
       <h2>MQTT (shows the panel as a device in Home Assistant)</h2>
@@ -217,6 +227,39 @@
       </div>
       <p class="hint">Adds Page (select), Screen (switch), Reload and Reboot (buttons). For pop-ups, publish JSON
         <code>{"title":"Print done","message":"…","level":"success","timeout":30}</code> to <code>dashboard/&lt;panel id&gt;/alert</code>.</p>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-updates">
+    <div class="card" id="job-card" hidden>
+      <div class="row" style="justify-content:space-between"><h2 id="job-title"></h2><span id="job-msg" class="muted"></span></div>
+      <ol id="job-steps" class="steps"></ol>
+      <details id="job-log-wrap"><summary class="muted">Show log</summary><pre id="job-log"></pre></details>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h2>Dashboard app</h2>
+        <div class="kv" id="app-kv"></div>
+        <div id="app-changes" class="hint"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn" id="app-check">Check for updates</button>
+          <button class="btn primary" id="app-update">Update now</button>
+          <button class="btn small" id="app-force" title="Rebuild even if nothing changed">Reinstall</button>
+        </div>
+        <p class="hint">Updates download from GitHub, rebuild the app and refresh the panel by themselves.</p>
+      </div>
+      <div class="card">
+        <h2>Operating system</h2>
+        <div class="kv" id="os-kv"></div>
+        <details id="os-list-wrap" hidden><summary class="muted">Show packages</summary><div id="os-list" class="hint"></div></details>
+        <label class="check" style="margin-top:12px"><input type="checkbox" id="os-reboot" checked> Reboot automatically if the update needs it</label>
+        <div class="row" style="margin-top:12px">
+          <button class="btn" id="os-check">Check for updates</button>
+          <button class="btn primary" id="os-install">Install updates</button>
+          <button class="btn danger" id="os-reboot-now" hidden>Reboot now</button>
+        </div>
+        <p class="hint">Installs Raspberry Pi OS updates (including Chromium and Docker) and refreshes the app’s base image. Takes a few minutes; the panel keeps working meanwhile.</p>
+      </div>
     </div>
   </section>
 

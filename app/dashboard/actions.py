@@ -18,6 +18,21 @@ async def restart_kiosk() -> dict:
     return await hostctl.call("restart_kiosk")
 
 
-async def update() -> dict:
-    await hub.alert("Updating", "Pulling the latest version from GitHub and rebuilding.", "info", 15)
-    return await hostctl.call("update", timeout=10)
+async def update(force: bool = False) -> dict:
+    res = await hostctl.call("job_start", name="app_update", args={"force": force}, timeout=15)
+    if res.get("ok"):
+        await hub.alert("Updating", "Getting the latest version. The panel will refresh by itself.",
+                        "info", 20)
+    return res
+
+
+async def os_check() -> dict:
+    return await hostctl.call("job_start", name="os_check", timeout=15)
+
+
+async def os_update(reboot: bool) -> dict:
+    res = await hostctl.call("job_start", name="os_update", args={"reboot": reboot}, timeout=15)
+    if res.get("ok"):
+        await hub.alert("Updating system", "Installing operating system updates in the background.",
+                        "info", 20)
+    return res
