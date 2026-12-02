@@ -25,7 +25,13 @@ body { cursor: none; }
 .estop-icon { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #fff; background: radial-gradient(circle, #ff5a63 0 40%, transparent 41%); }
 
 /* Printer strip -------------------------------------------------------- */
-#main { display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+#main { display: grid; grid-template-rows: auto 1fr; min-width: 0; min-height: 0; height: 100vh; }
+/* Pin the rows: when the printer bar is hidden the page area must keep the full height. */
+#strip { grid-row: 1; }
+#views { grid-row: 2; }
+/* Touchscreen: no scroll bars anywhere (swipe to scroll). */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
 #strip { display: flex; align-items: center; gap: 18px; padding: 0 16px; height: 56px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 15px; min-width: 0; }
 .strip-left, .strip-mid, .strip-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .strip-left { flex: 0 1 34%; }
@@ -110,5 +116,5 @@ body { cursor: none; }
   .big-time { font-size: 110px; }
   .app-btn.active::before { left: 14px; right: 14px; top: -6px; bottom: auto; width: auto; height: 4px; border-radius: 0 0 4px 4px; }
   #strip { flex-wrap: wrap; height: auto; padding: 8px 12px; gap: 8px 14px; }
-  #main { grid-template-rows: auto 1fr; }
+  #main { grid-template-rows: auto 1fr; height: auto; }
 }
