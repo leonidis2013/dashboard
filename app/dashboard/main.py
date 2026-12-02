@@ -282,6 +282,10 @@ async def restore(body: dict):
 
 
 async def _latest_version() -> str | None:
+    # Ask git on the Pi (exact and uncached); fall back to GitHub's raw file server.
+    r = await hostctl.call("app_latest", timeout=40)
+    if r.get("ok") and r.get("version"):
+        return r["version"]
     u = config.data["updates"]
     url = f"https://raw.githubusercontent.com/{u['repo']}/{u['branch']}/VERSION"
     try:

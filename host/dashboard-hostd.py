@@ -146,7 +146,10 @@ def handle(req):
     if cmd == "job_status":
         return {"ok": True, "job": job_status()}
     if cmd == "app_check":
+        _latest_cache["res"] = None
         return app_check()
+    if cmd == "app_latest":
+        return app_latest()
     if cmd == "os_last":
         return {"ok": True, "result": os_last(),
                 "reboot_required": os.path.exists("/run/reboot-required")}
@@ -227,6 +230,24 @@ def start_job(name, args):
 
 def _git(*a):
     return subprocess.run(["git", "-C", INSTALL_DIR, *a], capture_output=True, text=True, timeout=60)
+
+
+_latest_cache = {"t": 0.0, "res": None}
+
+
+def app_latest():
+    """Version on GitHub, read through git itself (no CDN cache; works for private repos)."""
+    if _latest_cache["res"] and time.time() - _latest_cache["t"] < 120:
+        return _latest_cache["res"]
+    f = _git("fetch", "--quiet", "origin")
+    if f.returncode != 0:
+        return {"ok": False, "error": (f.stderr or "git fetch failed").strip()[-300:]}
+    v = _git("show", "@{u}:VERSION")
+    behind = _git("rev-list", "--count", "HEAD..@{u}").stdout.strip()
+    res = {"ok": v.returncode == 0, "version": v.stdout.strip(),
+           "behind": int(behind) if behind.isdigit() else 0}
+    _latest_cache.update(t=time.time(), res=res)
+    return res
 
 
 def app_check():
@@ -320,6 +341,7 @@ def job_app_update(job, args):
     version = open(os.path.join(d, "VERSION")).read().strip()
     if {"dashboard-start-kiosk", "dashboard-kiosk.service"} & set(changed):
         job.run(["systemctl", "restart", "dashboard-kiosk.service"], check=False)
+    _latest_cache["res"] = None
     job.finish(f"Updated to v{version}", version=version, changed=changed)
     if {"dashboard-hostd", "dashboard-hostd.service"} & set(changed):
         subprocess.run(["systemctl", "restart", "dashboard-hostd.service"])
