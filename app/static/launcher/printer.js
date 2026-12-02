@@ -219,7 +219,7 @@ const PP = (() => {
         const f = document.createElement('iframe');
         f.src = S.app.url;
         f.allow = 'fullscreen; autoplay';
-        applyZoom(f, S.app.zoom);
+        applyView(f, S.app, web.clientWidth);
         web.appendChild(f);
         web.dataset.url = S.app.url;
       }

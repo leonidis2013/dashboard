@@ -44,7 +44,7 @@ function buildNav() {
   for (const id of Object.keys(frames)) {
     const app = cfg.apps.find((a) => a.id === id);
     if (!app || app.url !== frames[id].url) dropFrame(id);
-    else applyZoom(frames[id].iframe, app.zoom);
+    else applyView(frames[id].iframe, app);
   }
   markHealth();
 }
@@ -57,7 +57,7 @@ function ensureFrame(app) {
   const iframe = document.createElement('iframe');
   iframe.src = app.url;
   iframe.allow = 'fullscreen; autoplay; clipboard-read; clipboard-write';
-  applyZoom(iframe, app.zoom);
+  applyView(iframe, app);
   const off = document.createElement('div');
   off.className = 'offline';
   off.hidden = true;
@@ -69,15 +69,35 @@ function ensureFrame(app) {
   return frames[app.id];
 }
 
-// Zoom: show the site at 1/zoom of the width and scale it up. Sites like Fluidd and
-// Mainsail then switch to their touch-friendly mobile/tablet layout.
-function applyZoom(iframe, zoom) {
-  const z = Math.max(1, (+zoom || 100) / 100);
-  iframe.style.width = z === 1 ? '' : `calc(100% / ${z})`;
-  iframe.style.height = z === 1 ? '' : `calc(100% / ${z})`;
+// View mode per app. Sites like Fluidd/Mainsail/Home Assistant pick their layout from the
+// page width, so we render the frame at a chosen width and scale it to fill the screen:
+//   auto    - the site sees the real width
+//   mobile  - the site sees ~820 px (touch/mobile layout), scaled up
+//   desktop - the site sees at least 1400 px (full layout), scaled down if the screen is smaller
+const VIEW_WIDTH = { mobile: 820, desktop: 1400 };
+function viewMode(app) {
+  if (app.view) return app.view;
+  return (+app.zoom || 100) >= 150 ? 'mobile' : 'auto';   // settings from v1.7.0
+}
+function applyView(iframe, app, boxWidth) {
+  const mode = viewMode(app);
+  const w = boxWidth || $('views').clientWidth || innerWidth;
+  let z = 1;
+  if (mode === 'mobile') z = Math.max(1, w / VIEW_WIDTH.mobile);
+  if (mode === 'desktop') z = Math.min(1, w / VIEW_WIDTH.desktop);
+  iframe.dataset.view = mode;
+  iframe.style.width = z === 1 ? '' : `${100 / z}%`;
+  iframe.style.height = z === 1 ? '' : `${100 / z}%`;
   iframe.style.transform = z === 1 ? '' : `scale(${z})`;
   iframe.style.transformOrigin = '0 0';
 }
+window.addEventListener('resize', () => {
+  if (!cfg) return;
+  for (const [id, f] of Object.entries(frames)) {
+    const app = cfg.apps.find((a) => a.id === id);
+    if (app) applyView(f.iframe, app);
+  }
+});
 
 function dropFrame(id) {
   const f = frames[id];

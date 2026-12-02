@@ -165,9 +165,9 @@ function typeCell(a) {
 
 function zoomCell(a) {
   const sel = document.createElement('select');
-  sel.innerHTML = [100, 125, 150, 175, 200, 250].map((z) => `<option value="${z}">${z}%</option>`).join('');
-  sel.value = String(a.zoom || 100);
-  sel.addEventListener('input', () => { a.zoom = Number(sel.value); setDirty(); });
+  sel.innerHTML = [['auto', 'Auto'], ['mobile', 'Mobile'], ['desktop', 'Desktop']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  sel.value = a.view || ((+a.zoom || 100) >= 150 ? 'mobile' : 'auto');
+  sel.addEventListener('input', () => { a.view = sel.value; delete a.zoom; setDirty(); });
   const td = document.createElement('td'); td.appendChild(sel); return td;
 }
 
