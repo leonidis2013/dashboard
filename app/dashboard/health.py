@@ -61,6 +61,9 @@ def client() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=4, follow_redirects=True, verify=False)
 
 
+_fails: dict[str, int] = {}
+
+
 async def loop() -> None:
     async with client() as c:
         while True:
@@ -68,5 +71,11 @@ async def loop() -> None:
             results = await asyncio.gather(*(check_url(c, a["url"]) for a in apps))
             details.clear()
             details.update({a["id"]: r for a, r in zip(apps, results)})
-            await hub.set("health", {a["id"]: r["ok"] for a, r in zip(apps, results)})
+            # Only call an app offline after two failed checks in a row (~30 s), so one slow
+            # answer doesn't flash "offline" on the screen.
+            health = {}
+            for a, r in zip(apps, results):
+                _fails[a["id"]] = 0 if r["ok"] else _fails.get(a["id"], 0) + 1
+                health[a["id"]] = _fails[a["id"]] < 2
+            await hub.set("health", health)
             await asyncio.sleep(15)

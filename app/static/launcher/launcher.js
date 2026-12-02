@@ -15,6 +15,9 @@ async function loadConfig() {
   buildNav();
   renderTiles();
   show(state.page, false);
+  // Open "Keep loaded" apps in the background right away, so the first tap is instant and
+  // they stay signed in and connected from then on.
+  setTimeout(() => cfg.apps.filter((a) => a.keep_loaded).forEach(ensureFrame), 1500);
 }
 
 function allPages() {
@@ -60,7 +63,10 @@ function ensureFrame(app) {
   off.innerHTML = `<b>${esc(app.name)} is offline</b><span>Retrying automatically…</span>`;
   view.append(iframe, off);
   $('views').appendChild(view);
-  frames[app.id] = { view, iframe, url: app.url, off };
+  // Remember whether the app was reachable when its page was loaded: only a page that
+  // never loaded needs reloading later. Apps like Home Assistant and Fluidd reconnect
+  // by themselves after a blip, and reloading them would throw away their state.
+  frames[app.id] = { view, iframe, url: app.url, off, loadedDown: state.health[app.id] === false };
   applyHealth(app.id);
   return frames[app.id];
 }
@@ -133,9 +139,9 @@ function applyHealth(id) {
   const f = frames[id];
   if (!f) return;
   const ok = state.health[id] !== false;
-  const wasDown = !f.off.hidden;
   f.off.hidden = ok;
-  if (ok && wasDown) f.iframe.src = f.url; // came back: reload it
+  if (!ok) return;
+  if (f.loadedDown) { f.loadedDown = false; f.iframe.src = f.url; } // never loaded: load it now
 }
 
 function markHealth() {
