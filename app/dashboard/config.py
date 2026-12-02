@@ -15,8 +15,8 @@ MASK = "********"
 DEFAULTS: dict = {
     "panel": {"id": "panel1", "name": "Voron Panel"},
     "apps": [
-        {"id": "printer", "name": "Printer", "icon": "printer",
-         "url": "http://voron.local/", "keep_loaded": True},
+        {"id": "fluidd", "name": "Fluidd", "icon": "cube",
+         "url": "http://voron.local/", "keep_loaded": False},
         {"id": "ha", "name": "Home", "icon": "house",
          "url": "http://homeassistant.local:8123/lovelace/0?kiosk", "keep_loaded": True},
         {"id": "camera", "name": "Camera", "icon": "camera",
@@ -37,7 +37,14 @@ DEFAULTS: dict = {
         "night_off_start": "",
         "night_off_end": "",
     },
-    "moonraker": {"enabled": True, "url": "http://voron.local:7125", "hold_to_confirm_ms": 1000},
+    "moonraker": {"enabled": True, "url": "http://voron.local:7125", "hold_to_confirm_ms": 1000,
+                  "printer_page": True,
+                  "presets": [
+                      {"name": "PLA", "extruder": 215, "heater_bed": 60},
+                      {"name": "PETG", "extruder": 240, "heater_bed": 80},
+                      {"name": "ABS", "extruder": 255, "heater_bed": 105},
+                      {"name": "ASA", "extruder": 260, "heater_bed": 105},
+                  ]},
     "homeassistant": {"enabled": False, "url": "http://homeassistant.local:8123", "token": "",
                       "autologin": False},
     "mqtt": {"enabled": False, "host": "homeassistant.local", "port": 1883,
@@ -68,6 +75,10 @@ class Config:
                 self.data = _merge(DEFAULTS, json.loads(CONFIG_FILE.read_text()))
             except (OSError, ValueError):
                 pass
+        # 'printer' is now the built-in touch Printer page: move an old app with that id aside.
+        for a in self.data["apps"]:
+            if a.get("id") == "printer":
+                a["id"] = "fluidd"
 
     def save(self) -> None:
         with self._lock:
@@ -91,8 +102,8 @@ class Config:
             "apps": self.data["apps"],
             "tiles": self.data["tiles"],
             "display": {k: self.data["display"][k] for k in ("home_page",)},
-            "moonraker": {"enabled": self.data["moonraker"]["enabled"],
-                          "hold_to_confirm_ms": self.data["moonraker"]["hold_to_confirm_ms"]},
+            "moonraker": {k: self.data["moonraker"][k] for k in
+                          ("enabled", "hold_to_confirm_ms", "printer_page", "presets")},
         }
 
     def update(self, incoming: dict) -> None:

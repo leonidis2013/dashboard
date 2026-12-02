@@ -145,7 +145,7 @@
       <table><thead><tr><th style="width:110px">ID</th><th style="width:130px">Name</th><th style="width:120px">Icon</th><th>URL</th><th style="width:80px">Keep loaded</th><th style="width:120px"></th></tr></thead>
         <tbody id="apps-body"></tbody></table>
       <div class="row" style="margin-top:10px"><button class="btn" id="add-app">Add app</button></div>
-      <p class="hint">“Home” is always first. Turn off <b>Keep loaded</b> for webcams and other heavy pages so they unload when you leave them.
+      <p class="hint">“Home” and the touch “Printer” page are built in (ids <code>home</code> and <code>printer</code> are reserved). Turn off <b>Keep loaded</b> for webcams and other heavy pages so they unload when you leave them.
         Sites must allow being shown in a frame — for Home Assistant set <code>http: use_x_frame_options: false</code>.</p>
     </div>
   </section>
@@ -200,7 +200,12 @@
         <label>Moonraker URL <input data-k="moonraker.url" placeholder="http://voron.local:7125"></label>
         <label>Hold to confirm pause/resume/cancel (ms) <input type="number" min="300" data-k="moonraker.hold_to_confirm_ms"></label>
       </div>
-      <p class="hint">E-stop is always a single tap.</p>
+      <label class="check" style="margin-top:12px"><input type="checkbox" data-k="moonraker.printer_page"> Show the touch Printer page on the rail</label>
+      <h2 style="margin-top:16px">Temperature presets</h2>
+      <table><thead><tr><th>Name</th><th style="width:120px">Hotend °C</th><th style="width:120px">Bed °C</th><th style="width:120px"></th></tr></thead>
+        <tbody id="presets-body"></tbody></table>
+      <div class="row" style="margin-top:8px"><button class="btn small" id="add-preset">Add preset</button></div>
+      <p class="hint">E-stop is always a single tap. Keep Fluidd on the rail as an app for anything the Printer page doesn’t cover.</p>
     </div>
     <div class="card">
       <h2>Home Assistant</h2>

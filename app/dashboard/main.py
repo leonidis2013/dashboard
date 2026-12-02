@@ -125,9 +125,54 @@ async def kiosk_settings(request: Request):
     return {"rotation": int(d["rotation"]), "output": d["output"]}
 
 
-@app.post("/api/printer/{action}", dependencies=[panel])
+@app.post("/api/printer/action/{action}", dependencies=[panel])
 async def printer_action(action: str):
     return await moonraker.command(action)
+
+
+@app.post("/api/printer/gcode", dependencies=[panel])
+async def printer_gcode(body: dict):
+    return moonraker.gcode(str(body.get("script", "")), str(body.get("label", "Command")))
+
+
+@app.post("/api/printer/start", dependencies=[panel])
+async def printer_start(body: dict):
+    return await moonraker.start_print(str(body.get("filename", "")))
+
+
+@app.get("/api/printer/files", dependencies=[panel])
+async def printer_files():
+    try:
+        return {"ok": True, "files": await moonraker.files()}
+    except Exception as e:
+        return {"ok": False, "error": str(e), "files": []}
+
+
+@app.get("/api/printer/metadata", dependencies=[panel])
+async def printer_metadata(filename: str):
+    try:
+        return {"ok": True, **(await moonraker.metadata(filename))}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+@app.get("/api/printer/thumb", dependencies=[panel])
+async def printer_thumb(filename: str, large: int = 0):
+    try:
+        res = await moonraker.thumbnail(filename, bool(large))
+    except Exception:
+        res = None
+    if not res:
+        raise HTTPException(404)
+    return Response(res[0], media_type=res[1], headers={"Cache-Control": "max-age=3600"})
+
+
+@app.get("/api/printer/webcams", dependencies=[panel])
+async def printer_webcams():
+    try:
+        return {"ok": True, "webcams": await moonraker.webcams()}
+    except Exception as e:
+        return {"ok": False, "error": str(e), "webcams": []}
 
 
 @app.post("/api/ha/toggle", dependencies=[panel])
@@ -211,8 +256,8 @@ async def get_config():
 @app.put("/api/config", dependencies=[admin])
 async def put_config(body: dict):
     ids = [a.get("id") for a in body.get("apps", [])]
-    if len(ids) != len(set(ids)) or "home" in ids or not all(ids):
-        raise HTTPException(400, "Every app needs a unique id (and 'home' is reserved)")
+    if len(ids) != len(set(ids)) or {"home", "printer"} & set(ids) or not all(ids):
+        raise HTTPException(400, "Every app needs a unique id ('home' and 'printer' are reserved)")
     await _apply(body)
     return {"ok": True}
 

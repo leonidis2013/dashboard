@@ -88,6 +88,7 @@ function render() {
   });
   renderApps();
   renderTiles();
+  renderPresets();
   renderPageSelects();
   setDirty(false);
 }
@@ -240,8 +241,22 @@ function renderTiles() {
 }
 $('add-tile').onclick = () => { cfg.tiles.push({ entity_id: '', label: '', type: 'sensor' }); renderTiles(); setDirty(); };
 
+function renderPresets() {
+  const body = $('presets-body'); body.innerHTML = '';
+  cfg.moonraker.presets = cfg.moonraker.presets || [];
+  cfg.moonraker.presets.forEach((pr, i) => {
+    const tr = document.createElement('tr');
+    const num = (k) => { const td = cellInput(pr, k, { type: 'number' }); td.firstChild.addEventListener('input', () => (pr[k] = Number(td.firstChild.value))); return td; };
+    tr.append(cellInput(pr, 'name'), num('extruder'), num('heater_bed'));
+    const td = document.createElement('td'); td.appendChild(moveBtns(cfg.moonraker.presets, i, renderPresets));
+    tr.appendChild(td); body.appendChild(tr);
+  });
+}
+$('add-preset').onclick = () => { cfg.moonraker.presets.push({ name: 'New', extruder: 200, heater_bed: 60 }); renderPresets(); setDirty(); };
+
 function renderPageSelects() {
-  const opts = [{ id: 'home', name: 'Home' }, ...cfg.apps]
+  const native = cfg.moonraker.enabled && cfg.moonraker.printer_page ? [{ id: 'printer', name: 'Printer' }] : [];
+  const opts = [{ id: 'home', name: 'Home' }, ...native, ...cfg.apps]
     .map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.id)})</option>`).join('');
   $('home-page-sel').innerHTML = opts; $('home-page-sel').value = cfg.display.home_page;
   const cur = $('go-page').value; $('go-page').innerHTML = opts; if (cur) $('go-page').value = cur;

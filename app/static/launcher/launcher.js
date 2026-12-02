@@ -18,7 +18,9 @@ async function loadConfig() {
 }
 
 function allPages() {
-  return [{ id: 'home', name: 'Home', icon: 'home' }, ...cfg.apps];
+  const native = cfg.moonraker.enabled && cfg.moonraker.printer_page
+    ? [{ id: 'printer', name: 'Printer', icon: 'printer' }] : [];
+  return [{ id: 'home', name: 'Home', icon: 'home' }, ...native, ...cfg.apps];
 }
 
 function buildNav() {
@@ -75,6 +77,8 @@ function show(page, fromUser) {
   state.page = page;
 
   $('view-home').classList.toggle('active', page === 'home');
+  $('view-printer').classList.toggle('active', page === 'printer');
+  if (page === 'printer' && window.PP) PP.onShow();
   for (const app of cfg.apps) {
     if (app.id === page) ensureFrame(app);
     const f = frames[app.id];
@@ -102,7 +106,8 @@ function markHealth() {
   // Each rail button gets a status light: green when the app answers, gray when it doesn't.
   document.querySelectorAll('.app-btn').forEach((b) => {
     const id = b.dataset.page;
-    const down = id !== 'home' && state.health[id] === false;
+    const down = id === 'printer' ? !(state.printer && state.printer.online)
+      : id !== 'home' && state.health[id] === false;
     b.classList.toggle('down', down);
     b.title = down ? 'Not available' : '';
   });
@@ -151,7 +156,7 @@ function renderPrinter() {
 
 async function printer(action) {
   try {
-    const r = await fetch('/api/printer/' + action, { method: 'POST' });
+    const r = await fetch('/api/printer/action/' + action, { method: 'POST' });
     const j = await r.json();
     if (!j.ok) showAlert({ title: 'Printer command failed', message: j.error || `HTTP ${j.status}`, level: 'error' });
   } catch (e) {
@@ -235,9 +240,9 @@ function sendWs(msg) {
 
 function applyKey(key, value) {
   state[key] = value;
-  if (key === 'printer') renderPrinter();
+  if (key === 'printer') { renderPrinter(); if (window.PP) PP.render(value); }
   if (key === 'ha') renderTiles();
-  if (key === 'health') markHealth();
+  if (key === 'health' || key === 'printer') markHealth();
   if (key === 'screen_on') renderBlank();
 }
 
