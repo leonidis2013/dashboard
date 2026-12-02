@@ -101,7 +101,16 @@ def info():
             "uptime_seconds": int(float(read("/proc/uptime", "0 0").split()[0])),
             "cpu_temp_c": round(int(temp) / 1000, 1) if temp.isdigit() else None,
             "throttled": throttled,
-            "load": read("/proc/loadavg").split()[:3]}
+            "load": read("/proc/loadavg").split()[:3],
+            "ips": _ips()}
+
+
+def _ips():
+    try:
+        out = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=3).stdout
+        return [i for i in out.split() if ":" not in i]  # IPv4 first/only
+    except (OSError, subprocess.TimeoutExpired):
+        return []
 
 
 def spawn(cmd):

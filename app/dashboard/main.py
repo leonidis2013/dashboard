@@ -311,7 +311,7 @@ async def screenshot():
         raise HTTPException(503, f"Screenshot unavailable: {e}")
 
 
-@app.post("/api/system/{action}", dependencies=[admin])
+@app.post("/api/system/{action}", dependencies=[panel])
 async def system(action: str):
     if action == "reload":
         await hub.reload()
@@ -329,8 +329,17 @@ async def system(action: str):
     return await fns[action]()
 
 
-# Updates -----------------------------------------------------------------
-@app.get("/api/updates", dependencies=[admin])
+# Updates (portal and the on-screen Settings page) --------------------------
+@app.get("/api/panel/info", dependencies=[panel])
+async def panel_info():
+    host = await hostctl.call("ping", timeout=3)
+    info = host.get("info", {})
+    ip = (info.get("ips") or [""])[0]
+    return {"version": VERSION, "host_helper": host.get("ok", False), "host": info,
+            "portal": f"http://{ip}:8080/admin" if ip else ""}
+
+
+@app.get("/api/updates", dependencies=[panel])
 async def updates_status():
     job = await hostctl.call("job_status", timeout=3)
     os_last = await hostctl.call("os_last", timeout=3)
@@ -339,22 +348,22 @@ async def updates_status():
             "os": os_last.get("result"), "reboot_required": os_last.get("reboot_required", False)}
 
 
-@app.post("/api/updates/app/check", dependencies=[admin])
+@app.post("/api/updates/app/check", dependencies=[panel])
 async def updates_app_check():
     return await hostctl.call("app_check", timeout=70)
 
 
-@app.post("/api/updates/app", dependencies=[admin])
+@app.post("/api/updates/app", dependencies=[panel])
 async def updates_app(body: dict):
     return await actions.update(bool(body.get("force")))
 
 
-@app.post("/api/updates/os/check", dependencies=[admin])
+@app.post("/api/updates/os/check", dependencies=[panel])
 async def updates_os_check():
     return await actions.os_check()
 
 
-@app.post("/api/updates/os/install", dependencies=[admin])
+@app.post("/api/updates/os/install", dependencies=[panel])
 async def updates_os_install(body: dict):
     return await actions.os_update(bool(body.get("reboot")))
 

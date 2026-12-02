@@ -24,6 +24,9 @@ function allPages() {
 }
 
 function buildNav() {
+  const sb = $('settings-btn');
+  sb.innerHTML = icon('settings', 'Settings') + '<span class="name">Settings</span>';
+  sb.onclick = () => show('settings', true);
   const box = $('apps');
   box.innerHTML = '';
   for (const a of allPages()) {
@@ -72,12 +75,14 @@ function dropFrame(id) {
 function show(page, fromUser) {
   if (!cfg) return;
   const pages = allPages();
-  if (!pages.some((p) => p.id === page)) page = 'home';
+  if (page !== 'settings' && !pages.some((p) => p.id === page)) page = 'home';
   const prev = state.page;
   state.page = page;
 
   $('view-home').classList.toggle('active', page === 'home');
   $('view-printer').classList.toggle('active', page === 'printer');
+  $('view-settings').classList.toggle('active', page === 'settings');
+  if (page === 'settings' && window.SETTINGS) SETTINGS.onShow();
   if (page === 'printer' && window.PP) PP.onShow();
   for (const app of cfg.apps) {
     if (app.id === page) ensureFrame(app);

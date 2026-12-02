@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.4.0**
+**Version 1.5.0**
 
 ## What you get
 
@@ -19,6 +19,10 @@ A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail
 - **Idle behavior.** After a set time with no touches the panel goes back to the home page, then turns the screen off. It can also turn off overnight. Any touch wakes it, and that first touch only wakes the screen; it never presses a button.
 - **Pop-up alerts.** Send them from Home Assistant (e.g. "Print finished").
 - **Per-app health** in the Apps tab: online/offline, HTTP status, response time, and a warning when a site refuses to be shown inside the panel (X-Frame-Options / CSP). "Test now" checks a URL before you save it.
+- **On-screen Settings** (the gear at the bottom of the rail):
+  - update the panel software and Raspberry Pi OS from the touchscreen, with step-by-step progress and a log
+  - reload, turn the screen off, restart the browser, or reboot (with hold-to-confirm)
+  - see the panel's address, the admin portal link, CPU temperature and uptime
 - **Remote control** in the portal's Remote tab: watch the touchscreen live and click, scroll and type on it from any browser. It's for troubleshooting; the screen stays awake while you're connected.
 - **Admin portal** at `http://<panel>:8080/admin`, behind a password: apps, tiles, display, integrations, a live screenshot of the panel, reload / restart browser / reboot, update from GitHub, and backup/restore.
 - **MQTT device in Home Assistant.** A *Page* selector, a *Screen* switch, and *Reload* and *Reboot* buttons.
@@ -103,7 +107,7 @@ To switch the panel to a page, select an option on the *Page* entity, or publish
 ```
 
 - **Idle detection is done by the host helper,** which reads the Pi's input devices directly. Touches inside an embedded site never reach the launcher page, so the browser can't tell when you've touched the screen.
-- **Commands from HA or the portal go through the launcher's own websocket,** so the nav rail never disappears. The browser debugging port (localhost only) is used for screenshots, hard reloads and the Remote tab, which streams the screen and sends your mouse and keys into it. Only a logged-in admin can open the Remote tab.
+- **Commands from HA or the portal go through the launcher's own websocket,** so the nav rail never disappears. The browser debugging port (localhost only) is used for screenshots, hard reloads and the Remote tab, which streams the screen and sends your mouse and keys into it. Only a logged-in admin can open the Remote tab. After an update, the Remote view reconnects to the refreshed screen by itself, and the portal reloads onto the tab you had open.
 - **Access control.** The screen itself (`127.0.0.1`) is trusted. Every other device on the network has to log in to the admin portal before it can control anything.
 
 ## Storage

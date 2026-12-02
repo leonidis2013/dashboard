@@ -76,6 +76,8 @@ async function start() {
   $('app').hidden = false;
   cfg = await api('/api/config');
   render();
+  const tab = location.hash.slice(1);
+  if (tab && tab !== 'status') document.querySelector(`#tabs button[data-tab="${tab}"]`)?.click();
   refreshStatus();
   shot();
   setInterval(refreshStatus, 5000);
@@ -106,6 +108,7 @@ $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
   document.querySelectorAll('section.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab));
+  history.replaceState(null, '', '#' + b.dataset.tab);
   if (b.dataset.tab === 'status') shot();
 });
 
@@ -276,9 +279,13 @@ function fmtUptime(s) {
   return (d ? d + 'd ' : '') + h + 'h ' + m + 'm';
 }
 
+let seenVersion = null;
 async function refreshStatus() {
   let s;
   try { s = await api('/api/status'); } catch { return; }
+  // A new version is running (update finished): reload so the portal and Remote view are current.
+  if (seenVersion && s.version !== seenVersion && !dirty) { location.reload(); return; }
+  seenVersion = s.version;
   $('v').textContent = 'v' + s.version;
   const h = s.host || {};
   const dot = (ok) => `<span class="dot ${ok ? 'ok' : 'bad'}"></span>`;
@@ -366,6 +373,7 @@ function rvConnect() {
     const m = JSON.parse(ev.data);
     if (m.t === 'frame') $('rv').src = 'data:image/jpeg;base64,' + m.data;
     else if (m.t === 'error') rvState('error: ' + m.message);
+    else if (m.t === 'reloaded') { rvState('screen refreshed'); setTimeout(() => remote.ws && rvState('live'), 2500); }
   };
   ws.onclose = () => {
     const wasMe = remote.ws === ws;

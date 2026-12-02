@@ -64,6 +64,7 @@ async def remote_session(client) -> None:
     async with websockets.connect(url, max_size=64 * 1024 * 1024) as cdp:
         ids = iter(range(1000, 10**9))
         size = {"w": 1920, "h": 1080}
+        screencast = {"format": "jpeg", "quality": 60, "maxWidth": 1600, "maxHeight": 1600}
 
         async def send(method: str, params: dict | None = None) -> None:
             await cdp.send(json.dumps({"id": next(ids), "method": method, "params": params or {}}))
@@ -71,6 +72,12 @@ async def remote_session(client) -> None:
         async def frames_out() -> None:
             async for raw in cdp:
                 m = json.loads(raw)
+                if m.get("method") == "Page.loadEventFired":
+                    # The launcher reloaded (e.g. after an update): restart the stream.
+                    await send("Page.stopScreencast")
+                    await send("Page.startScreencast", screencast)
+                    await client.send_text(json.dumps({"t": "reloaded"}))
+                    continue
                 if m.get("method") != "Page.screencastFrame":
                     continue
                 p = m["params"]
@@ -113,8 +120,8 @@ async def remote_session(client) -> None:
                     await send("Input.dispatchKeyEvent", {"type": "keyUp", "key": key, "code": code,
                                                          "windowsVirtualKeyCode": vk, "modifiers": mods})
 
-        await send("Page.startScreencast", {"format": "jpeg", "quality": 60,
-                                            "maxWidth": 1600, "maxHeight": 1600})
+        await send("Page.enable")
+        await send("Page.startScreencast", screencast)
         tasks = [asyncio.create_task(frames_out()), asyncio.create_task(input_in())]
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
