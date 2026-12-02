@@ -85,10 +85,20 @@ async def poll_loop() -> None:
                     except Exception:
                         _objects["loaded"] = 0.0  # Klipper not ready yet; basic status still works
                 r = await client.post(_base() + "/printer/objects/query", json=_query_body())
+                if r.status_code in (401, 403):
+                    raise RuntimeError("Moonraker refused the panel (add its network to "
+                                       "trusted_clients in moonraker.conf)")
+                if r.status_code == 404:
+                    raise RuntimeError("No Moonraker at this address (try adding :7125)")
                 st = r.json()["result"]["status"]
                 await hub.set("printer", _shape(st))
-            except Exception:
-                await hub.set("printer", {"online": False})
+            except httpx.ConnectError as e:
+                await hub.set("printer", {"online": False, "error": "Can't connect to "
+                                          f"{_base()} ({'name not found' if 'name' in str(e).lower() else 'connection failed'})"})
+            except httpx.TimeoutException:
+                await hub.set("printer", {"online": False, "error": f"No answer from {_base()}"})
+            except Exception as e:
+                await hub.set("printer", {"online": False, "error": str(e) or type(e).__name__})
             await asyncio.sleep(1.5)
 
 

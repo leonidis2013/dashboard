@@ -155,6 +155,7 @@ function renderPrinter() {
     <h2><span class="dot ${online ? 'ok' : 'bad'}"></span>Printer <span class="pill ${st}">${esc(st || '–')}</span></h2>
     <div class="big-pct">${active ? p.progress + '%' : ''}</div>
     <div class="muted">${active ? esc(p.file || '') + (p.eta_seconds ? ' · ' + fmtDur(p.eta_seconds) + ' left' : '')
+      : !p.online ? esc(p.error || 'Not connected — check the Moonraker URL in the admin portal (Integrations).')
       : `Hotend ${p.hotend ? p.hotend[0] + '°' : '–'} · Bed ${p.bed ? p.bed[0] + '°' : '–'}`}</div>
     ${active ? `<div class="bar"><div class="bar-fill" style="width:${p.progress}%"></div></div>` : ''}`;
 }
