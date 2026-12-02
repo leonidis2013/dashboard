@@ -113,8 +113,42 @@ body { cursor: none; }
   #apps { flex-direction: row; overflow-x: auto; }
   .app-btn { flex: 1; min-width: 84px; }
   .hm-days { grid-template-columns: repeat(3, 1fr); }
+  .hm-day:nth-child(n+4) { display: none; }
   .big-time { font-size: 110px; }
   .app-btn.active::before { left: 14px; right: 14px; top: -6px; bottom: auto; width: auto; height: 4px; border-radius: 0 0 4px 4px; }
   #strip { flex-wrap: wrap; height: auto; padding: 8px 12px; gap: 8px 14px; }
   #main { grid-template-rows: auto 1fr; height: auto; }
+}
+
+/* Home on shorter screens: scale the clock and weather down so it fits without scrolling */
+@media (max-height: 820px) {
+  .home { padding: 16px 20px; }
+  .home.active { gap: 14px; }
+  .big-time { font-size: 104px; }
+  .big-time .ampm { font-size: 30px; }
+  .hm-date { font-size: 22px; margin-top: 6px; }
+  .wx-big { width: 104px; height: 104px; }
+  .hm-temp { font-size: 70px; }
+  .hm-temp span { font-size: 28px; }
+  .hm-cond { font-size: 21px; }
+  .hm-meta { font-size: 15px; }
+  .hm-day { padding: 8px 6px; gap: 2px; }
+  .hm-day .wx { width: 44px; height: 44px; }
+  .hm-dname, .hm-hilo { font-size: 17px; }
+  .printer-card { padding: 12px 16px; }
+  .tile { min-height: 80px; padding: 12px; }
+  .tile .value { font-size: 24px; }
+}
+@media (max-height: 640px) {
+  .big-time { font-size: 80px; }
+  .hm-date { font-size: 19px; }
+  .wx-big { width: 80px; height: 80px; }
+  .hm-temp { font-size: 54px; }
+  .hm-precip { display: none; }
+  .hm-day .wx { width: 36px; height: 36px; }
+}
+@media (max-width: 1100px) {
+  .hm-days { grid-template-columns: repeat(5, 1fr); }
+  .hm-day:nth-child(n+6) { display: none; }
+  .hm-meta { display: none; }
 }

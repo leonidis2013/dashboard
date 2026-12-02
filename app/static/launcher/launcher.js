@@ -44,6 +44,7 @@ function buildNav() {
   for (const id of Object.keys(frames)) {
     const app = cfg.apps.find((a) => a.id === id);
     if (!app || app.url !== frames[id].url) dropFrame(id);
+    else applyZoom(frames[id].iframe, app.zoom);
   }
   markHealth();
 }
@@ -56,6 +57,7 @@ function ensureFrame(app) {
   const iframe = document.createElement('iframe');
   iframe.src = app.url;
   iframe.allow = 'fullscreen; autoplay; clipboard-read; clipboard-write';
+  applyZoom(iframe, app.zoom);
   const off = document.createElement('div');
   off.className = 'offline';
   off.hidden = true;
@@ -65,6 +67,16 @@ function ensureFrame(app) {
   frames[app.id] = { view, iframe, url: app.url, off };
   applyHealth(app.id);
   return frames[app.id];
+}
+
+// Zoom: show the site at 1/zoom of the width and scale it up. Sites like Fluidd and
+// Mainsail then switch to their touch-friendly mobile/tablet layout.
+function applyZoom(iframe, zoom) {
+  const z = Math.max(1, (+zoom || 100) / 100);
+  iframe.style.width = z === 1 ? '' : `calc(100% / ${z})`;
+  iframe.style.height = z === 1 ? '' : `calc(100% / ${z})`;
+  iframe.style.transform = z === 1 ? '' : `scale(${z})`;
+  iframe.style.transformOrigin = '0 0';
 }
 
 function dropFrame(id) {
@@ -100,6 +112,7 @@ function show(page, fromUser) {
   document.querySelectorAll('.app-btn').forEach((b) =>
     b.classList.toggle('active', b.dataset.page === page));
   if (fromUser) sendWs({ type: 'page', page });
+  renderPrinter();
 }
 
 // ---------------------------------------------------------------- health
@@ -151,7 +164,9 @@ function renderPrinter() {
   $('b-resume').hidden = st !== 'paused';
   $('b-cancel').hidden = !active;
   // The top bar only appears while a print is running or paused.
-  $('strip').hidden = !active;
+  // Only on other pages: Home and the Printer page already show all of this.
+  const curApp = cfg && cfg.apps.find((a) => a.id === state.page);
+  $('strip').hidden = !active || state.page === 'home' || nativePrinter(curApp);
   // E-stop only when the printer is connected (it can't do anything otherwise).
   $('estop').hidden = !(cfg?.moonraker.enabled && p.online && p.klippy === 'ready');
 

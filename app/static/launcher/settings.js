@@ -127,7 +127,7 @@ const SETTINGS = (() => {
     card.hidden = false;
     const running = j.state === 'running' || j.state === 'starting';
     q('#st-job-title').textContent = (TITLES[j.name] || j.name) + (running ? '…' : j.state === 'done' ? ' — done' : ' — failed');
-    q('#st-job-msg').textContent = j.message || (running ? 'started ' + ago(j.started) : '');
+    q('#st-job-msg').textContent = j.message || (running && j.started ? 'started ' + ago(j.started) : '');
     q('#st-steps').innerHTML = j.steps.map((st, i) => {
       let cls = '', mark = '○';
       if (i < j.step || j.state === 'done') { cls = 'done'; mark = '✓'; }

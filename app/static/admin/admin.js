@@ -163,6 +163,14 @@ function typeCell(a) {
   const td = document.createElement('td'); td.appendChild(sel); return td;
 }
 
+function zoomCell(a) {
+  const sel = document.createElement('select');
+  sel.innerHTML = [100, 125, 150, 175, 200, 250].map((z) => `<option value="${z}">${z}%</option>`).join('');
+  sel.value = String(a.zoom || 100);
+  sel.addEventListener('input', () => { a.zoom = Number(sel.value); setDirty(); });
+  const td = document.createElement('td'); td.appendChild(sel); return td;
+}
+
 function renderSources() {
   const pr = cfg.apps.find((a) => a.type === 'printer');
   const ha = cfg.apps.find((a) => a.type === 'homeassistant');
@@ -182,6 +190,7 @@ function renderApps() {
       cellInput(a, 'icon', { options: Object.keys(ICONS) }),
       typeCell(a),
       cellInput(a, 'url', { placeholder: 'http://…', onChange: () => { paintHealth(); renderSources(); } }),
+      zoomCell(a),
       cellInput(a, 'keep_loaded', { type: 'checkbox' }),
     );
     const td = document.createElement('td'); td.appendChild(moveBtns(cfg.apps, i, () => { renderApps(); renderPageSelects(); }));
@@ -189,7 +198,7 @@ function renderApps() {
 
     const hr = document.createElement('tr');
     hr.className = 'health-row';
-    const hc = document.createElement('td'); hc.colSpan = 7;
+    const hc = document.createElement('td'); hc.colSpan = 8;
     hc.innerHTML = `<div class="health"><span class="health-text"></span><button class="btn small">Test now</button></div>`;
     hc.querySelector('button').onclick = async () => {
       hc.querySelector('.health-text').innerHTML = '<span class="dot"></span> Testing…';

@@ -38,7 +38,7 @@
 .pp-seg button.on { background: var(--panel-2); color: var(--accent); }
 
 /* Print tab */
-.pp-print.on { grid-template-columns: 1.35fr 1fr; grid-template-rows: auto 1fr; }
+.pp-print.on { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-template-rows: auto minmax(240px, 1fr); min-height: 100%; }
 .pp-job { display: flex; gap: 18px; align-items: stretch; }
 .pp-thumbbox { width: 190px; height: 190px; flex: none; border-radius: 10px; background: var(--bg); display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .pp-thumbbox img { max-width: 100%; max-height: 100%; }
@@ -49,7 +49,7 @@
 .pp-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 16px; font-size: 18px; font-variant-numeric: tabular-nums; }
 .pp-stats small { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
 .pp-print .pp-tempcard { grid-row: span 1; }
-.pp-cam { grid-column: 1 / -1; display: flex; flex-direction: column; min-height: 260px; }
+.pp-cam { grid-column: 1 / -1; display: flex; flex-direction: column; min-height: 240px; }
 .pp-cambox { position: relative; flex: 1; background: #000; border-radius: 10px; display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 220px; }
 .pp-cambox img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .pp-cambox div { position: absolute; color: var(--muted); }
@@ -61,13 +61,13 @@
 .pp-htemp { font-size: 30px; font-weight: 400; width: 90px; font-variant-numeric: tabular-nums; }
 .pp-target { min-width: 96px; font-variant-numeric: tabular-nums; }
 .pp-target.on { color: #ffb070; border-color: #5a3a1a; }
-.pp-power { flex: 1; height: 6px; background: var(--bg); border-radius: 4px; overflow: hidden; min-width: 30px; }
+.pp-power { flex: 1; height: 6px; background: var(--bg); border-radius: 4px; overflow: hidden; min-width: 0; }
 .pp-power i { display: block; height: 100%; background: #ff8a3d; }
 .pp-sensors { display: flex; gap: 14px; color: var(--muted); font-size: 15px; }
 .pp-sensors b { color: var(--text); font-weight: 500; }
 
 /* Control tab */
-.pp-control.on { grid-template-columns: 1fr 1fr; }
+.pp-control.on { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .pp-pos { font-size: 17px; font-variant-numeric: tabular-nums; }
 .pp-pos i { font-style: normal; font-size: 12px; padding: 2px 6px; border-radius: 5px; background: #3d1518; color: #ffb3b8; margin-right: 4px; }
 .pp-pos i.ok { background: #14321b; color: var(--ok); }
@@ -113,7 +113,7 @@
 /* Settings page */
 .st-title { margin: 0; font-size: 24px; font-weight: 600; }
 .st .pp-top { padding: 14px 16px 0; }
-.st-grid.on { grid-template-columns: 1fr 1fr; align-content: start; }
+.st-grid.on { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; }
 .st-job { grid-column: 1 / -1; }
 .st-kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; font-size: 17px; margin-bottom: 4px; }
 .st-kv span { color: var(--muted); }
@@ -138,3 +138,26 @@
 .pp.web-open .pp-body { padding: 8px 0 0; overflow: hidden; }
 .pp-body > section.pp-web.on { display: block; height: 100%; }
 .pp-web iframe { width: 100%; height: 100%; border: 0; background: #fff; display: block; }
+
+/* Smaller touchscreens (e.g. 1280x800, 1024x600) */
+@media (max-width: 1300px) {
+  .pp-tabs button { min-width: 0; padding: 10px 16px; font-size: 16px; }
+  .pp-thumbbox { width: 130px; height: 130px; }
+  .pp-pct { font-size: 38px; }
+  .pp-hname { width: 74px; }
+  .pp-htemp { font-size: 26px; width: 74px; }
+  .pp-target { min-width: 80px; }
+  .pp-macros { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  .pp-files { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .pp-print.on, .pp-control.on, .st-grid.on { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+}
+@media (max-height: 820px) {
+  .pp-btn { min-height: 50px; font-size: 16px; }
+  .pp-xy { grid-template-columns: repeat(3, 80px); grid-template-rows: repeat(3, 80px); }
+  .pp-z { grid-template-rows: repeat(3, 80px); width: 80px; }
+  .pp .card { padding: 12px; }
+  .st-steps { font-size: 16px; gap: 4px; }
+  .st-kv { font-size: 15px; gap: 4px 14px; }
+}
