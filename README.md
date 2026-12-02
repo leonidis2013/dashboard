@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.5.1**
+**Version 1.5.2**
 
 ## What you get
 
@@ -66,7 +66,7 @@ It's safe to run again.
   http:
     use_x_frame_options: false
   ```
-- **No login screen on the panel (recommended: token).** Make a non-admin `panel` user in HA, log in as it, and create a **long-lived access token** (Profile → Security). Paste it under **Integrations → Home Assistant**, tick **Log the panel into Home Assistant with this token**, and save. The panel signs HA in by itself. The same token feeds the home tiles. The Home Assistant URL there must match the app's address (same IP/host and port).
+- **No login screen on the panel (recommended: token).** Make a non-admin `panel` user in HA, log in as it, and create a **long-lived access token** (Profile → Security). Paste it under **Passwords → Home Assistant**, tick **Log the panel into Home Assistant with this token**, and save. (All logins — admin password, HA token, MQTT broker — live on the Passwords tab; Integrations only holds addresses.) The panel signs HA in by itself. The same token feeds the home tiles. The Home Assistant URL there must match the app's address (same IP/host and port).
 - **Alternative: trusted networks.** If you'd rather not use a token, allow the `panel` user without a password from the panel's IP only:
   ```yaml
   homeassistant:
@@ -80,7 +80,7 @@ It's safe to run again.
       - type: homeassistant
   ```
   Add `?kiosk` to the HA app URL if you use the kiosk-mode card from HACS.
-- **Tiles.** Create a long-lived token on that same `panel` user and paste it under Integrations.
+- **Tiles.** They use the same token from the Passwords tab.
 - **MQTT.** Use the Mosquitto add-on. The panel appears automatically as a device.
 
 **Pop-up when a print finishes** (example automation action):

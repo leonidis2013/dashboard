@@ -80,7 +80,8 @@
     <button data-tab="display">Display</button>
     <button data-tab="integrations">Integrations</button>
     <button data-tab="updates">Updates</button>
-    <button data-tab="system">Backup &amp; account</button>
+    <button data-tab="passwords">Passwords</button>
+    <button data-tab="system">Backup</button>
   </div>
 
   <section class="tab active" id="tab-status">
@@ -213,13 +214,9 @@
       <div class="grid">
         <label class="check"><input type="checkbox" data-k="homeassistant.enabled"> Enabled</label>
         <label>URL <input data-k="homeassistant.url" placeholder="http://homeassistant.local:8123"></label>
-        <label>Long-lived access token <input type="password" data-k="homeassistant.token"></label>
       </div>
       <div class="row" style="margin-top:10px"><button class="btn" id="test-ha">Test connection</button><span id="test-ha-msg" class="muted"></span></div>
-      <label class="check" style="margin-top:12px"><input type="checkbox" data-k="homeassistant.autologin"> Log the panel into Home Assistant with this token (no login screen)</label>
-      <p class="hint">Create a separate <b>non-admin</b> user called <code>panel</code> in Home Assistant, log in as it, then Profile → Security → <b>Long-lived access tokens</b> → Create token. Paste it above.
-        The same token feeds the home tiles and, with auto-login on, signs in any app on the rail whose address matches the URL above (same IP/host and port) — no <code>trusted_networks</code> needed.
-        <span id="ha-login-state"></span></p>
+      <p class="hint">The token and auto-login are under <b>Passwords</b>.</p>
     </div>
     <div class="card">
       <h2>MQTT (shows the panel as a device in Home Assistant)</h2>
@@ -227,11 +224,9 @@
         <label class="check"><input type="checkbox" data-k="mqtt.enabled"> Enabled</label>
         <label>Broker host <input data-k="mqtt.host"></label>
         <label>Port <input type="number" data-k="mqtt.port"></label>
-        <label>Username <input data-k="mqtt.username" autocomplete="off"></label>
-        <label>Password <input type="password" data-k="mqtt.password" autocomplete="new-password"></label>
         <label>Discovery prefix <input data-k="mqtt.discovery_prefix"></label>
       </div>
-      <p class="hint">Adds Page (select), Screen (switch), Reload and Reboot (buttons). For pop-ups, publish JSON
+      <p class="hint">The broker login is under <b>Passwords</b>. Adds Page (select), Screen (switch), Reload and Reboot (buttons). For pop-ups, publish JSON
         <code>{"title":"Print done","message":"…","level":"success","timeout":30}</code> to <code>dashboard/&lt;panel id&gt;/alert</code>.</p>
     </div>
   </section>
@@ -269,6 +264,33 @@
     </div>
   </section>
 
+  <section class="tab" id="tab-passwords">
+    <div class="grid">
+      <div class="card">
+        <h2>Admin portal password</h2>
+        <div class="grid">
+          <label>Current <input type="password" id="pw-cur"></label>
+          <label>New <input type="password" id="pw-new"></label>
+        </div>
+        <div class="row" style="margin-top:10px"><button class="btn" id="pw-btn">Change password</button></div>
+      </div>
+      <div class="card">
+        <h2>Home Assistant</h2>
+        <label>Long-lived access token <input type="password" data-k="homeassistant.token" autocomplete="off"></label>
+        <label class="check" style="margin-top:12px"><input type="checkbox" data-k="homeassistant.autologin"> Log the panel into Home Assistant with this token (no login screen)</label>
+        <p class="hint">In Home Assistant, make a <b>non-admin</b> user called <code>panel</code>, log in as it, then Profile → Security → <b>Long-lived access tokens</b> → Create token. This one token feeds the home tiles and signs the panel in to any app whose address matches the Home Assistant URL under Integrations. <span id="ha-login-state"></span></p>
+      </div>
+      <div class="card">
+        <h2>MQTT broker</h2>
+        <div class="grid">
+          <label>Username <input data-k="mqtt.username" autocomplete="off"></label>
+          <label>Password <input type="password" data-k="mqtt.password" autocomplete="new-password"></label>
+        </div>
+      </div>
+    </div>
+    <p class="hint">Saved passwords and tokens are never shown again — leave the dots to keep the current one.</p>
+  </section>
+
   <section class="tab" id="tab-system">
     <div class="grid">
       <div class="card">
@@ -278,14 +300,6 @@
           <a class="btn" href="/api/backup">Download backup</a>
           <label class="btn" style="flex-direction:row">Restore… <input type="file" id="restore" accept=".json" hidden></label>
         </div>
-      </div>
-      <div class="card">
-        <h2>Change admin password</h2>
-        <div class="grid">
-          <label>Current <input type="password" id="pw-cur"></label>
-          <label>New <input type="password" id="pw-new"></label>
-        </div>
-        <div class="row" style="margin-top:10px"><button class="btn" id="pw-btn">Change password</button></div>
       </div>
     </div>
   </section>
