@@ -21,10 +21,6 @@ function allPages() {
   return [{ id: 'home', name: 'Home', icon: 'home' }, ...cfg.apps];
 }
 
-// The printer app opens the touch Printer page (its web UI is a tab inside it).
-function nativePrinter(app) {
-  return !!app && app.type === 'printer' && !!cfg.moonraker.printer_page;
-}
 
 function buildNav() {
   const sb = $('settings-btn');
@@ -77,6 +73,7 @@ function ensureFrame(app) {
 const VIEW_WIDTH = { mobile: 820, desktop: 1400 };
 function viewMode(app) {
   if (app.view) return app.view;
+  if (app.type === 'printer') return 'mobile';   // Fluidd/Mainsail touch layout by default
   return (+app.zoom || 100) >= 150 ? 'mobile' : 'auto';   // settings from v1.7.0
 }
 function applyView(iframe, app, boxWidth) {
@@ -114,15 +111,11 @@ function show(page, fromUser) {
   const prev = state.page;
   state.page = page;
 
-  const pageApp = cfg.apps.find((a) => a.id === page);
-  const isNative = nativePrinter(pageApp);
   $('view-home').classList.toggle('active', page === 'home');
-  $('view-printer').classList.toggle('active', isNative);
   $('view-settings').classList.toggle('active', page === 'settings');
   if (page === 'settings' && window.SETTINGS) SETTINGS.onShow();
-  if (isNative && window.PP) PP.onShow(pageApp);
   for (const app of cfg.apps) {
-    if (app.id === page && !nativePrinter(app)) ensureFrame(app);
+    if (app.id === page) ensureFrame(app);
     const f = frames[app.id];
     if (!f) continue;
     f.view.classList.toggle('active', app.id === page);
@@ -150,8 +143,7 @@ function markHealth() {
   document.querySelectorAll('.app-btn').forEach((b) => {
     const id = b.dataset.page;
     const app = cfg && cfg.apps.find((a) => a.id === id);
-    const down = nativePrinter(app) ? !(state.printer && state.printer.online)
-      : !!app && state.health[id] === false;
+    const down = !!app && state.health[id] === false;
     b.classList.toggle('down', down);
     b.title = down ? 'Not available' : '';
   });
@@ -184,9 +176,9 @@ function renderPrinter() {
   $('b-resume').hidden = st !== 'paused';
   $('b-cancel').hidden = !active;
   // The top bar only appears while a print is running or paused.
-  // Only on other pages: Home and the Printer page already show all of this.
+  // Not on Home (the printer card shows it) or on the printer's own page.
   const curApp = cfg && cfg.apps.find((a) => a.id === state.page);
-  $('strip').hidden = !active || state.page === 'home' || nativePrinter(curApp);
+  $('strip').hidden = !active || state.page === 'home' || (curApp && curApp.type === 'printer');
   // E-stop only when the printer is connected (it can't do anything otherwise).
   $('estop').hidden = !(cfg?.moonraker.enabled && p.online && p.klippy === 'ready');
 
@@ -322,10 +314,10 @@ function sendWs(msg) {
 
 function applyKey(key, value) {
   state[key] = value;
-  if (key === 'printer') { renderPrinter(); if (window.PP) PP.render(value); }
+  if (key === 'printer') renderPrinter();
   if (key === 'ha') renderTiles();
   if (key === 'weather') renderWeather();
-  if (key === 'health' || key === 'printer') markHealth();
+  if (key === 'health') markHealth();
   if (key === 'screen_on') renderBlank();
 }
 

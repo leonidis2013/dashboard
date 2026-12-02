@@ -90,7 +90,6 @@ function render() {
   });
   renderApps();
   renderTiles();
-  renderPresets();
   renderSources();
   renderPageSelects();
   setDirty(false);
@@ -166,7 +165,7 @@ function typeCell(a) {
 function zoomCell(a) {
   const sel = document.createElement('select');
   sel.innerHTML = [['auto', 'Auto'], ['mobile', 'Mobile'], ['desktop', 'Desktop']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-  sel.value = a.view || ((+a.zoom || 100) >= 150 ? 'mobile' : 'auto');
+  sel.value = a.view || (a.type === 'printer' || (+a.zoom || 100) >= 150 ? 'mobile' : 'auto');
   sel.addEventListener('input', () => { a.view = sel.value; delete a.zoom; setDirty(); });
   const td = document.createElement('td'); td.appendChild(sel); return td;
 }
@@ -293,20 +292,6 @@ function renderTiles() {
   labelTable(body);
 }
 $('add-tile').onclick = () => { cfg.tiles.push({ entity_id: '', label: '', type: 'sensor' }); renderTiles(); setDirty(); };
-
-function renderPresets() {
-  const body = $('presets-body'); body.innerHTML = '';
-  cfg.moonraker.presets = cfg.moonraker.presets || [];
-  cfg.moonraker.presets.forEach((pr, i) => {
-    const tr = document.createElement('tr');
-    const num = (k) => { const td = cellInput(pr, k, { type: 'number' }); td.firstChild.addEventListener('input', () => (pr[k] = Number(td.firstChild.value))); return td; };
-    tr.append(cellInput(pr, 'name'), num('extruder'), num('heater_bed'));
-    const td = document.createElement('td'); td.appendChild(moveBtns(cfg.moonraker.presets, i, renderPresets));
-    tr.appendChild(td); body.appendChild(tr);
-  });
-  labelTable(body);
-}
-$('add-preset').onclick = () => { cfg.moonraker.presets.push({ name: 'New', extruder: 200, heater_bed: 60 }); renderPresets(); setDirty(); };
 
 function renderPageSelects() {
   const opts = [{ id: 'home', name: 'Home' }, ...cfg.apps]

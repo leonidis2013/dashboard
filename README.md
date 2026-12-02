@@ -2,20 +2,14 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.8.1**
+**Version 1.9.0**
 
 ## What you get
 
 - **Launcher.** A slim nav rail of apps, each opening in a frame. Each app has a **View** setting. *Auto* lets the site pick its layout. *Mobile* shows the site's touch/phone layout with big buttons, which suits Fluidd and Mainsail. *Desktop* shows the full layout, scaled down to fit on smaller screens. Every button has a status light: green when the app answers, gray (and dimmed) when it isn't available. Apps marked *keep loaded* stay connected so switching is instant; heavy pages like webcams unload when you leave them. If an app goes offline the panel says so, and reloads it automatically when it comes back.
-- **Printer strip.** Appears only while a print is running or paused, and only on other apps' pages (Home and the Printer page already show it). Shows state, file, progress, ETA, layer and hotend/bed temperatures from Moonraker. Pause, resume and cancel need a press-and-hold. **E-STOP** is always on the rail and works with a single tap.
-- **Touch Printer page.** Built in and designed for fingers, it talks to Moonraker directly. It has four tabs:
-  - **Print:** thumbnail, progress, ETA, layer, Z, speed and flow, the camera, and hold-to-confirm Pause / Resume / Cancel / Print again.
-  - **Control:** a jog pad with 0.1–50 mm steps, Home / QGL / Bed mesh / Motors off, heater targets on a keypad with ±5 buttons and presets, extrude/retract, part fan, and speed/flow.
-  - **Macros:** your macros as big buttons, each with a confirmation.
-  - **Files:** thumbnails and details, with hold-to-start.
-
-  Moves are locked while printing. Fluidd stays available as a normal app for anything else.
-- **Home screen.** It shows a large clock and date, the current weather and a 6-day forecast (from Home Assistant's weather entity, or Open-Meteo for a location you enter), and a printer card only while the printer is connected. Tap the card to open the Printer page. Home Assistant tiles appear underneath if you add any.
+- **Printer strip.** Appears only while a print is running or paused, on other apps' pages (Home and the printer's own page already show it). Shows state, file, progress, ETA, layer and hotend/bed temperatures from Moonraker. Pause, resume and cancel need a press-and-hold. **E-STOP** is always on the rail and works with a single tap.
+- **Printer.** The printer app opens your printer's own web UI (Fluidd/Mainsail) and defaults to the *Mobile* view for its touch layout. The same connection feeds the home-screen printer card, the progress bar shown on other pages during a print, and E-stop.
+- **Home screen.** It shows a large clock and date, the current weather and a 6-day forecast (from Home Assistant's weather entity, or Open-Meteo for a location you enter), and a printer card only while the printer is connected. Tap the card to open the printer's web UI. Home Assistant tiles appear underneath if you add any.
 - **Idle behavior.** After a set time with no touches the panel goes back to the home page, then turns the screen off. It can also turn off overnight. Any touch wakes it, and that first touch only wakes the screen; it never presses a button.
 - **Pop-up alerts.** Send them from Home Assistant (e.g. "Print finished").
 - **Per-app health** in the Apps tab: online/offline, HTTP status, response time, and a warning when a site refuses to be shown inside the panel (X-Frame-Options / CSP). "Test now" checks a URL before you save it.
