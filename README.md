@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.10.0**
+**Version 1.10.1**
 
 ## What you get
 
@@ -136,7 +136,7 @@ Progress shows step by step with a live log. Updates run in their own background
 
 By hand on the Pi:
 ```bash
-cd /opt/dashboard && sudo git pull && sudo ./install.sh
+cd /opt/dashboard && sudo git fetch origin main && sudo git checkout -f -B main origin/main && sudo ./install.sh
 ```
 
 ## Troubleshooting

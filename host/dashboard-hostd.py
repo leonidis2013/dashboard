@@ -22,6 +22,8 @@ import time
 SOCKET = os.environ.get("DASHBOARD_HOST_SOCKET", "/run/dashboard/host.sock")
 KIOSK_USER = os.environ.get("DASHBOARD_KIOSK_USER", "panel")
 INSTALL_DIR = os.environ.get("DASHBOARD_DIR", "/opt/dashboard")
+BRANCH = os.environ.get("DASHBOARD_BRANCH", "main")
+REMOTE = f"origin/{BRANCH}"
 
 last_input = time.monotonic()
 
@@ -239,11 +241,11 @@ def app_latest():
     """Version on GitHub, read through git itself (no CDN cache; works for private repos)."""
     if _latest_cache["res"] and time.time() - _latest_cache["t"] < 120:
         return _latest_cache["res"]
-    f = _git("fetch", "--quiet", "origin")
+    f = _git("fetch", "--quiet", "origin", BRANCH)
     if f.returncode != 0:
         return {"ok": False, "error": (f.stderr or "git fetch failed").strip()[-300:]}
-    v = _git("show", "@{u}:VERSION")
-    behind = _git("rev-list", "--count", "HEAD..@{u}").stdout.strip()
+    v = _git("show", f"{REMOTE}:VERSION")
+    behind = _git("rev-list", "--count", f"HEAD..{REMOTE}").stdout.strip()
     res = {"ok": v.returncode == 0, "version": v.stdout.strip(),
            "behind": int(behind) if behind.isdigit() else 0}
     _latest_cache.update(t=time.time(), res=res)
@@ -251,10 +253,10 @@ def app_latest():
 
 
 def app_check():
-    f = _git("fetch", "--quiet", "origin")
+    f = _git("fetch", "--quiet", "origin", BRANCH)
     if f.returncode != 0:
         return {"ok": False, "error": (f.stderr or "git fetch failed").strip()[-300:]}
-    behind = _git("log", "--format=%h %s", "HEAD..@{u}").stdout.strip().splitlines()
+    behind = _git("log", "--format=%h %s", f"HEAD..{REMOTE}").stdout.strip().splitlines()
     return {"ok": True, "behind": len(behind), "changes": behind[:30]}
 
 
@@ -317,13 +319,16 @@ HOST_FILES = [  # (repo path, installed path, mode)
 def job_app_update(job, args):
     d = INSTALL_DIR
     job.step(0)
-    job.run(["git", "-C", d, "fetch", "origin"])
+    job.run(["git", "-C", d, "fetch", "origin", BRANCH])
     local = _git("rev-parse", "HEAD").stdout.strip()
-    remote = _git("rev-parse", "@{u}").stdout.strip()
+    remote = _git("rev-parse", REMOTE).stdout.strip()
     if local == remote and not args.get("force"):
         return job.finish("Already up to date")
     job.step(1)
-    job.run(["git", "-C", d, "pull", "--ff-only"])
+    # Make the install folder an exact copy of GitHub's main branch. This never gets
+    # stuck on git's branch/merge rules (settings live in the Docker volume, not here).
+    job.run(["git", "-C", d, "checkout", "-f", "-B", BRANCH, REMOTE])
+    job.run(["git", "-C", d, "branch", f"--set-upstream-to={REMOTE}", BRANCH], check=False)
     job.step(2)
     job.run(["docker", "compose", "build"], cwd=d)
     job.step(3)
