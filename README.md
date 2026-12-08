@@ -2,13 +2,19 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.9.1**
+**Version 1.10.0**
 
 ## What you get
 
 - **Launcher.** A slim nav rail of apps, each opening in a frame. Each app has a **View** setting. *Auto* lets the site pick its layout. *Mobile* shows the site's touch/phone layout with big buttons, which suits Fluidd and Mainsail. *Desktop* shows the full layout, scaled down to fit on smaller screens. Every button has a status light: green when the app answers, gray (and dimmed) when it isn't available. Apps marked *keep loaded* stay connected so switching is instant; heavy pages like webcams unload when you leave them. If an app goes offline the panel says so, and reloads it automatically when it comes back.
 - **Printer strip.** Appears only while a print is running or paused, on other apps' pages (Home and the printer's own page already show it). Shows state, file, progress, ETA, layer and hotend/bed temperatures from Moonraker. Pause, resume and cancel need a press-and-hold. **E-STOP** is always on the rail and works with a single tap.
 - **Printer.** The printer app opens your printer's own web UI (Fluidd/Mainsail) and defaults to the *Mobile* view for its touch layout. The same connection feeds the home-screen printer card, the progress bar shown on other pages during a print, and E-stop.
+- **Pop-up keyboard.** Tap a text field in any app (Home Assistant, Fluidd, the portal pages…) and a keyboard pops up:
+  - a number pad for number fields; a full keyboard otherwise, with `@` for email and `/` and `.com` for web addresses
+  - it opens at the top when the field is low on the screen, so it never covers what you're typing into
+  - typing never takes focus away from the field; the ⌄ key closes it
+
+  You can turn it off under Display.
 - **Home screen.** It shows a large clock and date, the current weather and a 6-day forecast (from Home Assistant's weather entity, or Open-Meteo for a location you enter), and a printer card only while the printer is connected. Tap the card to open the printer's web UI. Home Assistant tiles appear underneath if you add any.
 - **Idle behavior.** After a set time with no touches the panel goes back to the home page, then turns the screen off. It can also turn off overnight. Any touch wakes it, and that first touch only wakes the screen; it never presses a button.
 - **Pop-up alerts.** Send them from Home Assistant (e.g. "Print finished").

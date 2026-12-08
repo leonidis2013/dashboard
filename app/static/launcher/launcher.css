@@ -152,3 +152,30 @@ body { cursor: none; }
   .hm-day:nth-child(n+6) { display: none; }
   .hm-meta { display: none; }
 }
+
+/* Pop-up keyboard ----------------------------------------------------------- */
+#kb { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; display: flex; justify-content: center;
+      padding: 8px; pointer-events: none; touch-action: none; user-select: none; }
+#kb.top { bottom: auto; top: 0; }
+#kb .kb-inner { pointer-events: auto; background: rgba(22, 27, 34, .97); border: 1px solid var(--line); border-radius: 16px;
+                padding: 10px; box-shadow: 0 -10px 40px rgba(0,0,0,.55); display: flex; flex-direction: column; gap: 8px;
+                animation: kb-in .14s ease-out; }
+#kb.top .kb-inner { box-shadow: 0 10px 40px rgba(0,0,0,.55); }
+@keyframes kb-in { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+#kb.kb-full .kb-inner { width: min(1100px, 100%); }
+#kb.kb-num { justify-content: flex-end; }
+#kb.kb-num .kb-inner { width: 380px; }
+.kb-row { display: flex; gap: 7px; justify-content: center; }
+.kb-key { flex: 1; min-width: 0; height: 64px; border: 0; border-radius: 10px; background: #2b3440; color: var(--text);
+          font-size: 24px; font-family: var(--font); display: flex; align-items: center; justify-content: center; }
+.kb-key.down { background: var(--accent); color: var(--accent-ink); }
+.kb-key.k-shift, .kb-key.k-bksp, .kb-key.k-123, .kb-key.k-abc, .kb-key.k-more, .kb-key.k-hide,
+.kb-key.k-left, .kb-key.k-right { background: #1c232c; font-size: 20px; flex: 1.4; }
+.kb-key.k-shift.on { background: #3a4a5a; color: var(--accent); }
+.kb-key.k-shift.caps { background: var(--accent); color: var(--accent-ink); }
+.kb-key.k-space { flex: 5; }
+.kb-key.k-enter { flex: 2; background: var(--accent); color: var(--accent-ink); font-size: 19px; font-weight: 600; }
+.kb-full .kb-row:nth-child(2) { padding: 0 4.5%; }
+.kb-num .kb-key { height: 70px; font-size: 28px; }
+.kb-num .kb-key.k-enter { flex: 1; font-size: 18px; }
+@media (max-height: 700px) { .kb-key { height: 50px; font-size: 20px; } .kb-num .kb-key { height: 56px; } }

@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocke
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, auth, cdp, ha_login, health, homeassistant, hostctl, idle, moonraker, weather
+from . import actions, auth, cdp, ha_login, health, homeassistant, hostctl, idle, kb_agent, moonraker, weather
 from .config import config
 from .hub import hub, loop_ref
 from .mqtt_bridge import bridge
@@ -30,7 +30,7 @@ async def lifespan(_app: FastAPI):
     hub.state["version"] = VERSION  # launcher reloads itself when this changes after an update
     tasks = [asyncio.create_task(fn()) for fn in
              (moonraker.poll_loop, homeassistant.poll_loop, health.loop, idle.loop,
-              ha_login.loop, weather.loop)]
+              ha_login.loop, weather.loop, kb_agent.loop)]
     bridge.restart()
     yield
     bridge.stop()
@@ -81,6 +81,12 @@ async def ws_endpoint(ws: WebSocket):
                 await hub.set("page", str(msg.get("page", "home")))
             elif msg.get("type") == "wake":
                 await actions.screen(True)
+            elif msg.get("type") == "kb_text" and auth.is_kiosk_ws(ws):
+                await kb_agent.agent.type_text(str(msg.get("text", "")))
+            elif msg.get("type") == "kb_key" and auth.is_kiosk_ws(ws):
+                await kb_agent.agent.press(str(msg.get("key", "")))
+            elif msg.get("type") == "kb_blur" and auth.is_kiosk_ws(ws):
+                await kb_agent.agent.blur()
     except (WebSocketDisconnect, ValueError):
         pass
     finally:

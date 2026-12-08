@@ -31,6 +31,7 @@ DEFAULTS: dict = {
     "display": {
         "home_page": "home",
         "clock_24h": False,
+        "keyboard": True,
         "idle_home_seconds": 300,
         "idle_screen_off_seconds": 900,
         "rotation": 0,
@@ -152,7 +153,7 @@ class Config:
             "panel": self.data["panel"],
             "apps": self.data["apps"],
             "tiles": self.data["tiles"],
-            "display": {k: self.data["display"][k] for k in ("home_page", "clock_24h")},
+            "display": {k: self.data["display"][k] for k in ("home_page", "clock_24h", "keyboard")},
             "moonraker": {"enabled": bool(self.app_of("printer")),
                           **{k: self.data["moonraker"][k] for k in
                              ("hold_to_confirm_ms", "printer_page", "presets")}},

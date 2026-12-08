@@ -91,3 +91,8 @@ def require_kiosk_or_admin(request: Request) -> None:
     if is_kiosk(request) or valid_session(request.cookies.get(COOKIE)):
         return
     raise HTTPException(403, "Only the panel itself or a logged-in admin can do this")
+
+
+def is_kiosk_ws(ws) -> bool:
+    host = ws.client.host if ws.client else ""
+    return host in ("127.0.0.1", "::1")

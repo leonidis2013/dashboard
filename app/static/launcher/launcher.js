@@ -130,6 +130,7 @@ function show(page, fromUser) {
   }
   document.querySelectorAll('.app-btn').forEach((b) =>
     b.classList.toggle('active', b.dataset.page === page));
+  if (window.KB && prev !== page) KB.hide(false);
   if (fromUser) sendWs({ type: 'page', page });
   renderPrinter();
 }
@@ -348,6 +349,8 @@ function connect() {
       loadConfig();
     } else if (m.type === 'alert') {
       showAlert(m);
+    } else if (m.type === 'kb') {
+      if (window.KB && (!cfg || cfg.display.keyboard !== false)) KB.onMessage(m);
     }
   };
   ws.onclose = () => {
