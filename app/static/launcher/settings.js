@@ -74,6 +74,7 @@ const SETTINGS = (() => {
           <div class="pp-row wrap">
             <button class="pp-btn" id="st-reload">Reload screen</button>
             <button class="pp-btn" id="st-screen-off">Screen off</button>
+            <button class="pp-btn" id="st-saver">Screen saver</button>
             <button class="pp-btn hold" id="st-restart">Restart browser<small>hold</small></button>
             <button class="pp-btn hold danger" id="st-reboot">Reboot panel<small>hold</small></button>
           </div>
@@ -91,6 +92,7 @@ const SETTINGS = (() => {
     wireHold(q('#st-os-install'), () => startJob('/api/updates/os/install', { reboot: q('#st-os-reboot').checked }));
     q('#st-reload').onclick = () => location.reload();
     q('#st-screen-off').onclick = () => api('/api/screen', { on: false });
+    q('#st-saver').onclick = () => sendWs({ type: 'saver_on' });
     wireHold(q('#st-restart'), () => api('/api/system/restart_kiosk', {}));
     wireHold(q('#st-reboot'), () => api('/api/system/reboot', {}));
     q('#st-log-btn').onclick = () => {

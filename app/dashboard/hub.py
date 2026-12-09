@@ -14,6 +14,7 @@ class Hub:
         self.state: dict[str, Any] = {
             "page": "home",
             "screen_on": True,
+            "saver": False,
             "printer": {"online": False},
             "ha": {},
             "weather": {},

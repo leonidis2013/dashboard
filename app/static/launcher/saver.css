@@ -1,0 +1,64 @@
+/* Screen saver — same drawing style as EngBook's start-up sketch */
+@font-face { font-family: "IBM Plex Sans"; src: url("/static/fonts/IBMPlexSans-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/static/fonts/IBMPlexMono-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+
+#saver { position: fixed; inset: 0; z-index: 95; overflow: hidden; background: #0b0d10; color: #e6e9ee; cursor: none;
+         font-family: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace; touch-action: none; }
+#saver.on { animation: sv-fade .8s ease-out; }
+@keyframes sv-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* Blueprint grid that slowly drifts (transform only: cheap on the Pi) */
+.sv-grid { position: absolute; inset: -240px; animation: sv-drift 90s linear infinite alternate; background:
+  linear-gradient(rgba(34,195,230,.07) 1px, transparent 1px) 0 0 / 24px 24px,
+  linear-gradient(90deg, rgba(34,195,230,.07) 1px, transparent 1px) 0 0 / 24px 24px,
+  linear-gradient(rgba(34,195,230,.15) 1px, transparent 1px) 0 0 / 120px 120px,
+  linear-gradient(90deg, rgba(34,195,230,.15) 1px, transparent 1px) 0 0 / 120px 120px; }
+@keyframes sv-drift { from { transform: translate(0, 0); } to { transform: translate(120px, 96px); } }
+
+/* Faint drafting marks: targets, dimension lines, an arc */
+.sv-deco { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sv-deco * { fill: none; stroke: rgba(34,195,230,.32); stroke-width: 1.2; }
+.sv-deco .dash { stroke-dasharray: 6 7; }
+.sv-deco .ah { fill: rgba(34,195,230,.32); stroke: none; }
+.sv-deco .spin { transform-box: fill-box; transform-origin: center; animation: sv-spin 40s linear infinite; }
+.sv-deco .spin.rev { animation-direction: reverse; animation-duration: 55s; }
+.sv-deco .sv-arc { stroke-dasharray: 4 6; }
+@keyframes sv-spin { to { transform: rotate(360deg); } }
+
+/* Scan line sweeping down the sheet */
+.sv-scan { position: absolute; left: 0; right: 0; top: 0; height: 140px; pointer-events: none;
+  background: linear-gradient(180deg, transparent, rgba(34,195,230,.06) 70%, rgba(34,195,230,.22) 99%, transparent);
+  animation: sv-scan 9s linear infinite; }
+@keyframes sv-scan { from { transform: translateY(-160px); } to { transform: translateY(100vh); } }
+
+.sv-coord { position: absolute; font-size: 13px; letter-spacing: 2px; color: rgba(138,147,160,.75); }
+.sv-coord.tl { top: 18px; left: 22px; }
+.sv-coord.br { bottom: 18px; left: 22px; }
+.sv-title { position: absolute; right: 22px; bottom: 18px; display: grid; grid-template-columns: auto auto; gap: 2px 14px;
+  border: 1px solid rgba(34,195,230,.35); padding: 8px 12px; font-size: 12px; letter-spacing: 2px; }
+.sv-title span { color: #22c3e6; }
+.sv-title b { color: #c9d1db; font-weight: 500; text-align: right; }
+
+/* The sketch (EngBook boot animation, host name as the wordmark) */
+.sv-sketch { position: absolute; transition: opacity .8s ease; }
+.sv-sketch.out { opacity: 0; }
+.sv-sketch svg { width: 100%; height: auto; overflow: visible; display: block; }
+.sv-sketch .guide { stroke: #22c3e6; stroke-width: 1; stroke-dasharray: 6 5; opacity: 0; animation: sv-in .35s ease-out .05s forwards; }
+.sv-sketch .ln { fill: none; stroke: #f1f5f9; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.sv-sketch .l1 { animation: sv-draw .45s cubic-bezier(.6,.1,.4,1) .15s forwards; }
+.sv-sketch .l2 { animation: sv-draw .2s ease-out .55s forwards; }
+.sv-sketch .l3 { stroke: #8a93a0; stroke-width: 5; animation: sv-draw .18s ease-out .72s forwards; }
+.sv-sketch .l4 { stroke: #8a93a0; stroke-width: 5; animation: sv-draw .18s ease-out .82s forwards; }
+.sv-sketch .l5 { stroke: #8a93a0; stroke-width: 5; animation: sv-draw .2s ease-out .92s forwards; }
+.sv-sketch .zig { stroke: #22c3e6; stroke-width: 6; animation: sv-draw .3s ease-out 1.02s forwards; }
+.sv-sketch .word { font: 600 92px "IBM Plex Sans", -apple-system, system-ui, sans-serif; letter-spacing: 1px; fill: transparent; stroke: #f1f5f9; stroke-width: 1.6;
+  stroke-dasharray: 900; stroke-dashoffset: 900; animation: sv-word 1s cubic-bezier(.5,.1,.4,1) .35s forwards, sv-fill .4s ease-out 1.2s forwards; }
+.sv-sketch .dim { stroke: #22c3e6; stroke-width: 1.5; fill: none; opacity: 0; animation: sv-in .3s ease-out 1.3s forwards; }
+.sv-sketch .arw { fill: #22c3e6; opacity: 0; animation: sv-in .3s ease-out 1.3s forwards; }
+.sv-sketch .tag { fill: #22c3e6; font: 500 15px "IBM Plex Mono", ui-monospace, Menlo, monospace; letter-spacing: 3px; opacity: 0; animation: sv-in .3s ease-out 1.4s forwards; }
+.sv-sketch .ver { fill: #8a93a0; font: 500 15px "IBM Plex Mono", ui-monospace, Menlo, monospace; letter-spacing: 1px; opacity: 0; animation: sv-in .3s ease-out 1.45s forwards; }
+.sv-sketch .status { fill: #8a93a0; font: 500 13px "IBM Plex Mono", ui-monospace, Menlo, monospace; letter-spacing: 4px; opacity: 0; animation: sv-in .3s ease-out 1.5s forwards; }
+@keyframes sv-draw { to { stroke-dashoffset: 0; } }
+@keyframes sv-word { to { stroke-dashoffset: 0; } }
+@keyframes sv-fill { to { fill: #f1f5f9; stroke-width: 0; } }
+@keyframes sv-in { to { opacity: 1; } }

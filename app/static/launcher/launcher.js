@@ -326,6 +326,7 @@ function applyKey(key, value) {
   if (key === 'weather') renderWeather();
   if (key === 'health') markHealth();
   if (key === 'screen_on') renderBlank();
+  if (key === 'saver' && window.SAVER) SAVER.set(!!value);
 }
 
 function connect() {

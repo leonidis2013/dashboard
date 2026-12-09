@@ -81,6 +81,10 @@ async def ws_endpoint(ws: WebSocket):
                 await hub.set("page", str(msg.get("page", "home")))
             elif msg.get("type") == "wake":
                 await actions.screen(True)
+            elif msg.get("type") == "saver_on":
+                await hub.set("saver", True)
+            elif msg.get("type") == "saver_off":
+                await hub.set("saver", False)
             elif msg.get("type") == "kb_text" and auth.is_kiosk_ws(ws):
                 await kb_agent.agent.type_text(str(msg.get("text", "")))
             elif msg.get("type") == "kb_key" and auth.is_kiosk_ws(ws):

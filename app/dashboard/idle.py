@@ -57,12 +57,24 @@ async def loop() -> None:
 
         if remote_sessions > 0:
             _awake_since = time.monotonic()
+            if hub.state.get("saver"):
+                await hub.set("saver", False)
             continue
 
         if not hub.state["screen_on"]:
             if touched:
+                await hub.set("saver", False)
                 await set_screen(True)
             continue
+
+        # Screen saver: any touch ends it; it starts after the set idle time.
+        if touched and hub.state.get("saver"):
+            await hub.set("saver", False)
+        saver_after = int(d.get("screensaver_seconds") or 0)
+        if saver_after and idle >= saver_after and not hub.state.get("saver") \
+                and time.monotonic() - _awake_since >= saver_after:
+            await hub.go(d["home_page"])
+            await hub.set("saver", True)
 
         off_after = int(d["idle_screen_off_seconds"] or 0)
         if _night():
