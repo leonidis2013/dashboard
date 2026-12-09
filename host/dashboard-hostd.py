@@ -154,7 +154,7 @@ def handle(req):
         return app_latest()
     if cmd == "os_last":
         return {"ok": True, "result": os_last(),
-                "reboot_required": os.path.exists("/run/reboot-required")}
+                "reboot_required": os.path.exists("/run/reboot-required") or os.path.exists(REBOOT_MARK)}
     return {"ok": False, "error": f"unknown command {cmd!r}"}
 
 
@@ -360,6 +360,21 @@ def _upgradable():
 OS_CHECK_FILE = "/var/lib/dashboard/os_check.json"
 
 
+REBOOT_MARK = os.path.join(os.path.dirname(SOCKET), "reboot-needed")
+
+
+def refresh_os_count():
+    """At start-up (e.g. after a reboot) recount waiting updates from apt's local lists,
+    so the number shown is never left over from before an update."""
+    last = os_last()
+    if not last:
+        return
+    left = _upgradable()
+    last.update(packages=left[:300], count=len(left),
+                reboot_likely=any(p.startswith(REBOOT_PKGS) for p in left))
+    _save_os_check(last)
+
+
 def _save_os_check(result):
     os.makedirs(os.path.dirname(OS_CHECK_FILE), exist_ok=True)
     with open(OS_CHECK_FILE, "w") as f:
@@ -369,9 +384,11 @@ def _save_os_check(result):
 def os_last():
     try:
         with open(OS_CHECK_FILE) as f:
-            return json.load(f)
+            d = json.load(f)
     except (OSError, ValueError):
         return None
+    d.pop("reboot_required", None)  # older versions stored it here; it now lives in /run
+    return d
 
 
 def job_os_check(job, args):
@@ -402,16 +419,22 @@ def job_os_update(job, args):
     job.run(["docker", "image", "prune", "-f"], check=False)
     job.step(4)
     reboot = os.path.exists("/run/reboot-required") or any(p.startswith(REBOOT_PKGS) for p in pkgs)
+    # Save what is still waiting (usually nothing; held-back packages stay listed) BEFORE any
+    # reboot, so the count on screen is right when the panel comes back.
+    left = _upgradable()
+    _save_os_check({"packages": left[:300], "count": len(left),
+                    "reboot_likely": any(p.startswith(REBOOT_PKGS) for p in left), "checked": time.time()})
+    done = f"Installed {len(pkgs) - len(left)} update(s)" + (f", {len(left)} held back" if left else "")
     if reboot and args.get("reboot"):
-        job.finish(f"Installed {len(pkgs)} update(s). Rebooting…", count=len(pkgs), reboot_required=True)
+        job.finish(done + ". Rebooting…", count=len(pkgs), reboot_required=True)
         subprocess.run(["systemctl", "reboot"])
         return
-    if not reboot:  # new Chromium etc. takes effect without a full reboot
+    if reboot:
+        # /run is cleared by the next reboot, so this flag can never outlive it.
+        open(REBOOT_MARK, "w").close()
+    else:  # new Chromium etc. takes effect without a full reboot
         job.run(["systemctl", "restart", "dashboard-kiosk.service"], check=False)
-    _save_os_check({"packages": [], "count": 0, "reboot_likely": False, "checked": time.time(),
-                    "reboot_required": reboot})
-    job.finish(f"Installed {len(pkgs)} update(s)" + (" — reboot needed" if reboot else ""),
-               count=len(pkgs), reboot_required=reboot)
+    job.finish(done + (" — reboot needed" if reboot else ""), count=len(pkgs), reboot_required=reboot)
 
 
 def run_job(name, args):
@@ -446,6 +469,7 @@ def main():
     os.chmod(SOCKET, 0o660)
     srv.listen(16)
     threading.Thread(target=input_watcher, daemon=True).start()
+    threading.Thread(target=refresh_os_count, daemon=True).start()
     while True:
         conn, _ = srv.accept()
         threading.Thread(target=serve_client, args=(conn,), daemon=True).start()
