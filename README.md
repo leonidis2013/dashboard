@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.11.1**
+**Version 1.12.0**
 
 ## What you get
 
@@ -129,6 +129,8 @@ Settings live in the Docker named volume `dashboard-data`. **Don't turn on the r
 
 - **Rotation.** Set it under Display. Touch input rotates with it automatically.
 - **Screen off.** The panel uses `wlopm` (Wayland power management) and also blanks itself to black. If your monitor stays lit, set a custom command such as `ddcutil setvcp D6 04` (off) / `ddcutil setvcp D6 01` (on), if the monitor supports DDC/CI. Install it with `sudo apt install ddcutil` and add the `panel` user to the `i2c` group.
+- **Browser settings.** The kiosk starts Chromium's own binary with its flags listed in `kiosk/start-kiosk.sh`, so Raspberry Pi OS's desktop defaults in `/etc/chromium.d` (forced accessibility, remote extensions) don't apply and OS updates can't change them.
+- **Wake on touch only.** Only real input devices (touchscreen, mouse, keyboard) wake the screen. The HDMI ports' CEC and plug/unplug devices are ignored, so a monitor that resets its link when it turns off can't wake itself.
 - **Video.** The Pi 5 has no hardware H.264 decoding, so keep the webcam to 720p, or MJPEG at a modest frame rate.
 
 ## Updating

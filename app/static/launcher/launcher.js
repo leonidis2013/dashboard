@@ -2,6 +2,10 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
+// Write HTML/text only when it changed. Updates arrive often (the printer every 1.5 s),
+// and rebuilding identical markup makes the browser redo layout and paint for nothing.
+function setHTML(el, html) { if (el.__html !== html) { el.__html = html; el.innerHTML = html; } }
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 let cfg = null;
 let state = { page: 'home', screen_on: true, printer: {}, ha: {}, health: {} };
 let ws = null;
@@ -170,15 +174,15 @@ function renderPrinter() {
   const st = !p.online ? 'offline' : (p.klippy !== 'ready' ? (p.klippy || 'error') : p.state);
   $('p-dot').className = 'dot ' + (online ? 'ok' : 'bad');
   $('p-state').className = 'pill ' + st;
-  $('p-state').textContent = st || '–';
+  setText($('p-state'), st || '–');
   const active = st === 'printing' || st === 'paused';
-  $('p-file').textContent = active ? (p.file || '') : (p.klippy !== 'ready' && p.message ? p.message : '');
+  setText($('p-file'), active ? (p.file || '') : (p.klippy !== 'ready' && p.message ? p.message : ''));
   $('p-bar').style.width = (active ? p.progress : 0) + '%';
-  $('p-pct').textContent = active ? `${p.progress}%` : '';
-  $('p-eta').textContent = active && p.eta_seconds ? `${fmtDur(p.eta_seconds)} left` : '';
-  $('p-layer').textContent = active && p.layer ? `L ${p.layer}/${p.layers || '?'}` : '';
-  $('p-hotend').textContent = p.hotend ? `${p.hotend[0]}°` + (p.hotend[1] ? ` / ${p.hotend[1]}°` : '') : '–';
-  $('p-bed').textContent = p.bed ? `${p.bed[0]}°` + (p.bed[1] ? ` / ${p.bed[1]}°` : '') : '–';
+  setText($('p-pct'), active ? `${p.progress}%` : '');
+  setText($('p-eta'), active && p.eta_seconds ? `${fmtDur(p.eta_seconds)} left` : '');
+  setText($('p-layer'), active && p.layer ? `L ${p.layer}/${p.layers || '?'}` : '');
+  setText($('p-hotend'), p.hotend ? `${p.hotend[0]}°` + (p.hotend[1] ? ` / ${p.hotend[1]}°` : '') : '–');
+  setText($('p-bed'), p.bed ? `${p.bed[0]}°` + (p.bed[1] ? ` / ${p.bed[1]}°` : '') : '–');
   $('b-pause').hidden = st !== 'printing';
   $('b-resume').hidden = st !== 'paused';
   $('b-cancel').hidden = !active;
@@ -195,14 +199,14 @@ function renderPrinter() {
   card.hidden = !(papp && p.online);
   if (!card.hidden) {
     card.onclick = () => show(papp.id, true);
-    card.innerHTML = `
+    setHTML(card, `
       <div class="hp-head"><span class="hp-name">${icon('printer')} ${esc(papp.name)}</span><span class="pill ${st}">${esc(st || '–')}</span></div>
       ${active ? `<div class="hp-file">${esc((p.file || '').split('/').pop().replace(/\.gcode$/i, ''))}</div>
         <div class="hp-prog"><div class="bar"><div class="bar-fill" style="width:${p.progress}%"></div></div><b>${p.progress}%</b></div>
         <div class="hp-stats"><span>${p.eta_seconds ? fmtDur(p.eta_seconds) + ' left' : ''}</span><span>${p.layer ? 'Layer ' + p.layer + '/' + (p.layers || '?') : ''}</span>
           <span>Hotend ${p.hotend ? p.hotend[0] + '°' : '–'}</span><span>Bed ${p.bed ? p.bed[0] + '°' : '–'}</span></div>`
       : `<div class="hp-stats"><span>Hotend ${p.hotend ? p.hotend[0] + '°' + (p.hotend[1] ? ' → ' + p.hotend[1] + '°' : '') : '–'}</span>
-          <span>Bed ${p.bed ? p.bed[0] + '°' + (p.bed[1] ? ' → ' + p.bed[1] + '°' : '') : '–'}</span></div>`}`;
+          <span>Bed ${p.bed ? p.bed[0] + '°' + (p.bed[1] ? ' → ' + p.bed[1] + '°' : '') : '–'}</span></div>`}`);
   }
 }
 
@@ -217,22 +221,22 @@ function renderWeather() {
   const w = state.weather || {};
   const now = $('h-wx-now'), days = $('h-wx-days');
   if (!w.ok) {
-    now.innerHTML = w.disabled ? '' : `<div class="muted hm-wx-err">${esc(w.error || 'Loading weather…')}</div>`;
-    days.innerHTML = '';
+    setHTML(now, w.disabled ? '' : `<div class="muted hm-wx-err">${esc(w.error || 'Loading weather…')}</div>`);
+    setHTML(days, '');
     return;
   }
   const c = w.current;
-  now.innerHTML = `${wxIcon(c.condition, 'wx-big')}
+  setHTML(now, `${wxIcon(c.condition, 'wx-big')}
     <div><div class="hm-temp">${c.temp ?? '–'}<span>${esc(c.unit || '°')}</span></div>
       <div class="hm-cond">${esc(WX_NAMES[c.condition] || c.condition)}</div>
-      <div class="hm-meta">${c.feels != null ? 'Feels ' + c.feels + '°' : ''}${c.humidity != null ? ' · ' + c.humidity + '% humidity' : ''}${c.wind ? ' · ' + esc(c.wind) : ''}</div></div>`;
-  days.innerHTML = (w.daily || []).slice(0, 6).map((d, i) => `
+      <div class="hm-meta">${c.feels != null ? 'Feels ' + c.feels + '°' : ''}${c.humidity != null ? ' · ' + c.humidity + '% humidity' : ''}${c.wind ? ' · ' + esc(c.wind) : ''}</div></div>`);
+  setHTML(days, (w.daily || []).slice(0, 6).map((d, i) => `
     <div class="hm-day">
       <div class="hm-dname">${dayName(d.date, i)}</div>
       ${wxIcon(d.condition)}
       <div class="hm-hilo"><b>${d.hi ?? '–'}°</b> <span>${d.lo ?? '–'}°</span></div>
       <div class="hm-precip">${d.precip ? '💧 ' + d.precip + '%' : '&nbsp;'}</div>
-    </div>`).join('');
+    </div>`).join(''));
 }
 
 async function printer(action) {
@@ -272,6 +276,9 @@ function renderTiles() {
   const box = $('h-tiles');
   if (!cfg) return;
   const states = state.ha?.states || {};
+  const sig = JSON.stringify([cfg.tiles, cfg.tiles.map((t) => states[t.entity_id] || null)]);
+  if (box.__sig === sig) return;
+  box.__sig = sig;
   box.innerHTML = '';
   for (const t of cfg.tiles) {
     const s = states[t.entity_id];
@@ -370,10 +377,10 @@ function tickClock() {
   const now = new Date();
   const h24 = !!(cfg && cfg.display.clock_24h);
   const t = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: !h24 });
-  $('clock').textContent = t.replace(/\s?[AP]M$/, '');
+  setText($('clock'), t.replace(/\s?[AP]M$/, ''));
   const [hm, ap] = t.split(' ');
-  $('h-time').innerHTML = esc(hm) + (ap ? `<span class="ampm">${ap}</span>` : '');
-  $('h-date').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  setHTML($('h-time'), esc(hm) + (ap ? `<span class="ampm">${ap}</span>` : ''));
+  setText($('h-date'), now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }));
 }
 
 document.addEventListener('contextmenu', (e) => e.preventDefault());

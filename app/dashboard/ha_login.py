@@ -56,9 +56,14 @@ async def _evaluate(ws_url: str, expression: str) -> str | None:
                 return m.get("result", {}).get("result", {}).get("value")
 
 
+FAST, SLOW = 4, 20  # seconds: while a frame is being logged in / once everything is logged in
+
+
 async def loop() -> None:
+    interval = FAST
     while True:
-        await asyncio.sleep(4)
+        await asyncio.sleep(interval)
+        interval = SLOW
         ha = config.data["homeassistant"]
         ha_app = config.app_of("homeassistant")
         if not (ha.get("autologin") and ha.get("token") and ha_app):
@@ -78,12 +83,15 @@ async def loop() -> None:
                 targets = (await c.get(CDP + "/json")).json()
         except Exception:
             continue
+        if not any(t.get("url", "").startswith("http") and _origin(t["url"]) == origin for t in targets):
+            interval = FAST  # HA isn't open yet: catch its frame quickly when it appears
         for t in targets:
             url, tid = t.get("url", ""), t.get("id", "")
             if t.get("type") not in ("iframe", "page") or not url.startswith("http"):
                 continue
             if _origin(url) != origin or _done.get(tid) == url or "webSocketDebuggerUrl" not in t:
                 continue
+            interval = FAST  # a frame we haven't confirmed yet: check again soon
             expr = SCRIPT % {"token": json.dumps(ha["token"]), "target": json.dumps(target_url)}
             try:
                 res = await _evaluate(t["webSocketDebuggerUrl"], expr)

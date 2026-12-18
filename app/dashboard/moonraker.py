@@ -91,9 +91,21 @@ def _query_body() -> dict:
     return {"objects": q}
 
 
+# Poll fast only while it matters: during a print the progress bar and E-stop state must be
+# fresh; when the printer is idle a few seconds is plenty; when it's off, check now and then.
+POLL_PRINTING, POLL_IDLE, POLL_OFFLINE = 1.5, 3.0, 10.0
+
+
+def _unreachable(reason: str) -> dict:
+    # One steady message for both candidate addresses, so the screen doesn't get a new
+    # update every time the poller switches between them.
+    return {"online": False, "error": f"Can't reach the printer at {' or '.join(_candidates())} ({reason})"}
+
+
 async def poll_loop() -> None:
     async with httpx.AsyncClient(timeout=4) as client:
         while True:
+            delay = POLL_OFFLINE
             if not config.app_of("printer"):
                 await hub.set("printer", {"online": False, "disabled": True})
                 await asyncio.sleep(5)
@@ -113,19 +125,19 @@ async def poll_loop() -> None:
                     _next_candidate()
                     raise RuntimeError("Moonraker not found at " + " or ".join(_candidates()))
                 st = r.json()["result"]["status"]
-                await hub.set("printer", _shape(st))
+                shaped = _shape(st)
+                await hub.set("printer", shaped)
+                delay = POLL_PRINTING if shaped["state"] in ("printing", "paused") else POLL_IDLE
             except httpx.ConnectError as e:
-                where = _base()
                 _next_candidate()
-                await hub.set("printer", {"online": False, "error": "Can't connect to "
-                                          f"{where} ({'name not found' if 'name' in str(e).lower() else 'connection failed'})"})
+                await hub.set("printer", _unreachable(
+                    "name not found" if "name" in str(e).lower() else "connection failed"))
             except httpx.TimeoutException:
-                where = _base()
                 _next_candidate()
-                await hub.set("printer", {"online": False, "error": f"No answer from {where}"})
+                await hub.set("printer", _unreachable("no answer"))
             except Exception as e:
                 await hub.set("printer", {"online": False, "error": str(e) or type(e).__name__})
-            await asyncio.sleep(1.5)
+            await asyncio.sleep(delay)
 
 
 def _shape(st: dict) -> dict:

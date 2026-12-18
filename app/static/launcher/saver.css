@@ -8,7 +8,7 @@
 @keyframes sv-fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* Blueprint grid that slowly drifts (transform only: cheap on the Pi) */
-.sv-grid { position: absolute; inset: -240px; animation: sv-drift 90s linear infinite alternate; background:
+.sv-grid { position: absolute; inset: -240px; will-change: transform; animation: sv-drift 90s linear infinite alternate; background:
   linear-gradient(rgba(34,195,230,.07) 1px, transparent 1px) 0 0 / 24px 24px,
   linear-gradient(90deg, rgba(34,195,230,.07) 1px, transparent 1px) 0 0 / 24px 24px,
   linear-gradient(rgba(34,195,230,.15) 1px, transparent 1px) 0 0 / 120px 120px,
@@ -20,13 +20,12 @@
 .sv-deco * { fill: none; stroke: rgba(34,195,230,.32); stroke-width: 1.2; }
 .sv-deco .dash { stroke-dasharray: 6 7; }
 .sv-deco .ah { fill: rgba(34,195,230,.32); stroke: none; }
-.sv-deco .spin { transform-box: fill-box; transform-origin: center; animation: sv-spin 40s linear infinite; }
-.sv-deco .spin.rev { animation-direction: reverse; animation-duration: 55s; }
+/* The dashed rings used to spin. SVG animations are redrawn on the page's main thread every
+   frame, which kept the Pi busy for as long as the saver was up, so they are still now. */
 .sv-deco .sv-arc { stroke-dasharray: 4 6; }
-@keyframes sv-spin { to { transform: rotate(360deg); } }
 
 /* Scan line sweeping down the sheet */
-.sv-scan { position: absolute; left: 0; right: 0; top: 0; height: 140px; pointer-events: none;
+.sv-scan { position: absolute; left: 0; right: 0; top: 0; height: 140px; pointer-events: none; will-change: transform;
   background: linear-gradient(180deg, transparent, rgba(34,195,230,.06) 70%, rgba(34,195,230,.22) 99%, transparent);
   animation: sv-scan 9s linear infinite; }
 @keyframes sv-scan { from { transform: translateY(-160px); } to { transform: translateY(100vh); } }

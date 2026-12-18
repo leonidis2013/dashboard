@@ -29,6 +29,28 @@ last_input = time.monotonic()
 
 
 # Input watching -------------------------------------------------------------
+EV_KEY, EV_REL, EV_ABS = 1, 2, 3
+
+
+def _is_user_input(path):
+    """True for devices a person touches (touchscreen, mouse, keyboard).
+
+    The Pi's HDMI ports also show up as input devices: "vc4-hdmi-N" (CEC remote keys)
+    and "vc4-hdmi-N HDMI Jack" (plug/unplug switch). A monitor that drops and restores
+    its link when the screen is turned off sends events there; counting those as touches
+    woke the screen right after it went off, so they are ignored.
+    """
+    sysdir = f"/sys/class/input/{os.path.basename(path)}/device"
+    name = read(f"{sysdir}/name")
+    if name.startswith("vc4-hdmi") or "HDMI" in name:
+        return False
+    try:
+        ev = int(read(f"{sysdir}/capabilities/ev", "0") or "0", 16)
+    except ValueError:
+        return True  # can't tell: keep the old behaviour
+    return bool(ev & ((1 << EV_KEY) | (1 << EV_REL) | (1 << EV_ABS)))
+
+
 def input_watcher():
     global last_input
     fds = {}
@@ -37,7 +59,7 @@ def input_watcher():
         now = time.monotonic()
         if now >= next_scan:
             for path in glob.glob("/dev/input/event*"):
-                if path not in fds.values():
+                if path not in fds.values() and _is_user_input(path):
                     try:
                         fds[os.open(path, os.O_RDONLY | os.O_NONBLOCK)] = path
                     except OSError:
