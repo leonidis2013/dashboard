@@ -7,13 +7,14 @@
 #saver.on { animation: sv-fade .8s ease-out; }
 @keyframes sv-fade { from { opacity: 0; } to { opacity: 1; } }
 
-/* Blueprint grid that slowly drifts (transform only: cheap on the Pi) */
-.sv-grid { position: absolute; inset: -240px; will-change: transform; animation: sv-drift 90s linear infinite alternate; background:
+/* Blueprint grid. It moves to a new offset each time the sketch moves (every 12 s, see
+   saver.js) instead of drifting all the time: a full-screen layer animated at 60 fps cost
+   the Pi about a tenth of its CPU for as long as the saver was up. */
+.sv-grid { position: absolute; inset: -240px; will-change: transform; transition: transform 1.2s ease-in-out; background:
   linear-gradient(rgba(34,195,230,.07) 1px, transparent 1px) 0 0 / 24px 24px,
   linear-gradient(90deg, rgba(34,195,230,.07) 1px, transparent 1px) 0 0 / 24px 24px,
   linear-gradient(rgba(34,195,230,.15) 1px, transparent 1px) 0 0 / 120px 120px,
   linear-gradient(90deg, rgba(34,195,230,.15) 1px, transparent 1px) 0 0 / 120px 120px; }
-@keyframes sv-drift { from { transform: translate(0, 0); } to { transform: translate(120px, 96px); } }
 
 /* Faint drafting marks: targets, dimension lines, an arc */
 .sv-deco { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -24,11 +25,6 @@
    frame, which kept the Pi busy for as long as the saver was up, so they are still now. */
 .sv-deco .sv-arc { stroke-dasharray: 4 6; }
 
-/* Scan line sweeping down the sheet */
-.sv-scan { position: absolute; left: 0; right: 0; top: 0; height: 140px; pointer-events: none; will-change: transform;
-  background: linear-gradient(180deg, transparent, rgba(34,195,230,.06) 70%, rgba(34,195,230,.22) 99%, transparent);
-  animation: sv-scan 9s linear infinite; }
-@keyframes sv-scan { from { transform: translateY(-160px); } to { transform: translateY(100vh); } }
 
 .sv-coord { position: absolute; font-size: 13px; letter-spacing: 2px; color: rgba(138,147,160,.75); }
 .sv-coord.tl { top: 18px; left: 22px; }

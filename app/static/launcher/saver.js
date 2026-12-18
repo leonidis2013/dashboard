@@ -20,7 +20,6 @@ const SAVER = (() => {
         <g class="sv-dimh" transform="translate(140 790)"><path d="M0 0 V22 M420 0 V22 M0 11 H420"/><path class="ah" d="M0 11 l11 -4 v8 z M420 11 l-11 -4 v8 z"/></g>
         <path class="sv-arc" d="M1050 120 A160 160 0 0 1 1210 280"/>
       </svg>
-      <div class="sv-scan"></div>
       <div class="sv-coord tl" id="sv-c1"></div>
       <div class="sv-coord br" id="sv-c2"></div>
       <div class="sv-title" id="sv-title"></div>
@@ -88,6 +87,9 @@ const SAVER = (() => {
     box.style.top = Math.round(H * 0.06 + Math.random() * Math.max(0, H * 0.78 - sh)) + 'px';
     box.innerHTML = sketchSvg();
     fitWord();
+    // Shift the grid too, so no line stays on the same pixels (burn-in).
+    const grid = el.querySelector('.sv-grid');
+    if (grid) grid.style.transform = `translate(${Math.round(Math.random() * 120)}px, ${Math.round(Math.random() * 96)}px)`;
     tick();
     S.cycleT = setTimeout(() => {
       box.classList.add('out');

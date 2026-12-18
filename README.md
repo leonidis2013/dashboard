@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.12.0**
+**Version 1.12.1**
 
 ## What you get
 
@@ -17,8 +17,8 @@ A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail
   You can turn it off under Display.
 - **Screen saver.** It starts after a set idle time (Display → *Screen saver after idle*, 10 minutes by default), before the screen turns off.
   - The panel's host name is drawn in EngBook's start-up style: the touchscreen logo is sketched in, the name traced and filled, then a dimension line with `TOUCH PANEL · IP`, the version, and the time and date.
-  - Behind it is a slowly drifting blueprint grid with crosshair targets, dimension marks, a scan line, coordinates and a drawing title block.
-  - It redraws in a new spot every 12 seconds, so nothing burns in.
+  - Behind it is a blueprint grid with crosshair targets, dimension marks, coordinates and a drawing title block.
+  - It redraws in a new spot every 12 seconds and the grid shifts with it, so nothing burns in. Between redraws the screen is still, which keeps the Pi nearly idle.
   - The first touch only closes it. You can also start it from Settings → *Screen saver*.
   - Lettering is IBM Plex, bundled when the image is built, the same as EngBook.
 - **Home screen.** It shows a large clock and date, the current weather and a 6-day forecast (from Home Assistant's weather entity, or Open-Meteo for a location you enter), and a printer card only while the printer is connected. Tap the card to open the printer's web UI. Home Assistant tiles appear underneath if you add any.
