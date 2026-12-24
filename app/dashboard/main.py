@@ -254,6 +254,11 @@ def cds_delete(eid: str):
     return _cd(cds.importer.delete, eid)
 
 
+@app.post("/api/cds/group", dependencies=[admin])
+def cds_group(body: dict):
+    return _cd(cds.importer.group, body)
+
+
 @app.get("/api/cds/entry/{eid}/cover", dependencies=[panel])
 def cds_cover(eid: str):
     e = next((e for e in cds.importer.entries if e["id"] == eid and e["cover"]), None)

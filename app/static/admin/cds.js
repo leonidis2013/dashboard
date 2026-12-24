@@ -143,6 +143,58 @@ const CDS = (() => {
   }
   function closeEditor() { document.getElementById('cd-editor')?.remove(); edit = null; }
 
+  // ------------------------------------------------------------ several discs, one story
+  let grp = null; // { ids: [in order], artist, album, year, word, typed }
+
+  function drawGroup() {
+    const box = $('cd-group');
+    $('cd-group-btn').textContent = grp ? 'Cancel' : 'Group discs…';
+    box.hidden = !grp;
+    if (!grp) { box.innerHTML = ''; return; }
+    const usable = entries.filter((e) => e.local);
+    grp.ids = grp.ids.filter((id) => usable.some((e) => e.id === id));
+    const picked = grp.ids.map((id) => usable.find((e) => e.id === id));
+    if (!grp.typed && picked.length) { // start from the best name among them, without its disc number
+      const named = picked.find((e) => !/^Unknown/.test(e.meta.album)) || picked[0];
+      const bare = named.meta.album.replace(/[\s,:(\[-]*\b(disc|disk|cd|part|volume|vol\.?)\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten)[)\]]?\s*$/i, '');
+      Object.assign(grp, { album: /^Unknown/.test(bare) ? '' : bare || named.meta.album, artist: /^Unknown/.test(named.meta.artist) ? '' : named.meta.artist, year: named.meta.year });
+    }
+    // Chosen discs first, in their order; then the rest, oldest import first.
+    const rest = usable.filter((e) => !grp.ids.includes(e.id)).sort((a, b) => a.added - b.added);
+    const line = (e, i) => `<div class="cd-row ${i >= 0 ? 'on' : ''}" data-g="${e.id}"><span class="n">${i >= 0 ? i + 1 : ''}</span>${cover(e)}
+      <div class="t"><b>${esc(e.meta.album)}</b>${e.meta.discs > 1 ? ` <span class="muted">disc ${e.meta.disc} of ${e.meta.discs}</span>` : ''}<div>${esc(e.meta.artist)} · ${e.count} tracks · ${esc(e.meta.tracks[0].title)}…${e.status === 'review' ? ' · waiting' : ''}</div></div>
+      ${i >= 0 ? `<button class="btn small" data-gm="-1" ${i ? '' : 'disabled'} aria-label="Earlier">↑</button><button class="btn small" data-gm="1" ${i < picked.length - 1 ? '' : 'disabled'} aria-label="Later">↓</button>` : ''}</div>`;
+    const f = (k, label, extra = '') => `<label>${label} <input data-gf="${k}" value="${esc(grp[k])}" ${extra}></label>`;
+    const scroll = box.querySelector('.cd-group-list')?.scrollTop || 0;
+    box.innerHTML = `<p class="hint">Tap the discs in playing order. The arrows change the order.</p>
+      <div class="cd-group-list">${picked.map(line).join('')}${rest.map((e) => line(e, -1)).join('') || (picked.length ? '' : '<p class="muted">Import the discs first.</p>')}</div>
+      <div class="cd-edit"><div class="grid">${f('album', 'Name of the story or album')}${f('artist', 'Author or artist')}${f('year', 'Year', 'inputmode="numeric" maxlength="4"')}
+        ${f('word', 'Name unnamed tracks', 'placeholder="leave as they are"')}</div>
+      <p class="hint" style="margin:0">Tracks still called “Track 1”, “Track 2”… become “${esc(grp.word || 'Part')} 1”, “${esc(grp.word || 'Part')} 2”… straight through all the discs. Names you gave stay. All discs get the first cover found.</p>
+      <div class="row"><button class="btn primary" id="cd-group-save" ${picked.length > 1 ? '' : 'disabled'}>${picked.length > 1 ? `Group ${picked.length} discs` : 'Pick at least two'}${picked.length > 1 && st.smb?.enabled ? ' and send' : ''}</button></div></div>`;
+    box.querySelector('.cd-group-list').scrollTop = scroll;
+  }
+
+  $('cd-group-btn').onclick = () => { grp = grp ? null : { ids: [], artist: '', album: '', year: '', word: 'Part', typed: false }; drawGroup(); };
+  $('cd-group').addEventListener('input', (ev) => { const k = ev.target.dataset.gf; if (k) { grp[k] = ev.target.value; if (k !== 'word') grp.typed = true; } });
+  $('cd-group').addEventListener('click', async (ev) => {
+    if (ev.target.closest('#cd-group-save')) {
+      if (edit && grp.ids.includes(edit.id)) closeEditor();
+      ev.target.disabled = true;
+      const r = await act('group', { ids: grp.ids, artist: grp.artist, album: grp.album, year: grp.year, word: grp.word }, 'Grouped');
+      if (r) grp = null;
+      drawGroup();
+      return;
+    }
+    const id = ev.target.closest('[data-g]')?.dataset.g, move = ev.target.closest('[data-gm]')?.dataset.gm;
+    if (!id) return;
+    const i = grp.ids.indexOf(id);
+    if (move) { const j = i + +move; if (j >= 0 && j < grp.ids.length) [grp.ids[i], grp.ids[j]] = [grp.ids[j], grp.ids[i]]; }
+    else if (i >= 0) grp.ids.splice(i, 1);
+    else grp.ids.push(id);
+    drawGroup();
+  });
+
   $('tab-cds').addEventListener('click', async (ev) => {
     const dr = ev.target.closest('[data-drive]');
     if (dr) { act('drive/' + dr.dataset.drive); return; }

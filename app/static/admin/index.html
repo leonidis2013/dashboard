@@ -113,6 +113,11 @@
   .cd-shots label { flex-direction: row; justify-content: center; align-items: center; min-height: 48px; color: var(--text); font-size: 15px; }
   .cd-note { color: var(--muted); font-size: 14px; }
   .cd-edit input.check { border-color: var(--warn); }
+  .cd-group-list { margin: 12px 0; max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
+  .cd-group-list .cd-row { cursor: pointer; }
+  .cd-group-list .cd-row.on { background: rgba(43,179,192,.08); margin: 0 -12px; padding-left: 12px; padding-right: 12px; }
+  .cd-group-list .n { width: 30px; height: 30px; flex: none; border-radius: 50%; border: 2px solid var(--line); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; }
+  .cd-group-list .on .n { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
   .cd-prog { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 12px 14px; }
   .cd-prog .row { justify-content: space-between; font-size: 15px; }
   .cd-prog .cd-bar { margin: 10px 0 8px; } .cd-prog .cd-bar i { transition: width .4s; }
@@ -245,6 +250,10 @@
       <div class="row" style="justify-content:space-between"><div id="cd-now" style="flex:1;min-width:220px"></div><div class="row" id="cd-btns"></div></div>
       <div id="cd-bar" class="cd-bar" hidden><i></i></div>
       <p class="hint" id="cd-speed"></p>
+    </div>
+    <div class="card" id="cd-group-card">
+      <div class="row" style="justify-content:space-between"><div><b>A story or album on several CDs?</b> <span class="muted">Group the discs into one.</span></div><button class="btn" id="cd-group-btn">Group discs…</button></div>
+      <div id="cd-group" hidden></div>
     </div>
     <div class="card" id="cd-review-card" hidden><h2>Waiting for you</h2><div id="cd-review"></div></div>
     <div class="grid">

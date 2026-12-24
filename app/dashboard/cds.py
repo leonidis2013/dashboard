@@ -477,10 +477,10 @@ class Importer:
         encoders.shutdown(wait=True, cancel_futures=True)
         shutil.rmtree(work, ignore_errors=True)
 
-    def discs_left(self, meta: dict) -> list[int]:
-        """Which discs of this set haven't been imported yet."""
+    def discs_left(self, meta: dict, skip: str = "") -> list[int]:
+        """Which discs of this set haven't been imported yet (waiting ones count as here)."""
         with self.lock:
-            have = {e["meta"]["disc"] for e in self.entries if (e["status"] == "library" or e.get("check")) and
+            have = {e["meta"]["disc"] for e in self.entries if e["id"] != skip and
                     (e["meta"]["mbid"] == meta["mbid"] if meta["mbid"] else folder_name(e["meta"]) == folder_name(meta))}
         return [d for d in range(1, meta["discs"] + 1) if d not in have]
 
@@ -514,7 +514,7 @@ class Importer:
             for e in recent:  # a set with discs still to come is the best guess
                 m = e["meta"]
                 if m["discs"] > 1:
-                    left = [d for d in self.discs_left(m) if d != m["disc"]]
+                    left = [d for d in self.discs_left(m, mine) if d != m["disc"]]
                     if left:
                         add("set", e, f"Disc {left[0]} of {m['album']}", disc=left[0])
             for e in recent:  # "… 1" is probably followed by "… 2"
@@ -579,6 +579,64 @@ class Importer:
                 elif e["status"] == "review":
                     e["meta"] = meta
                     self.save()
+
+    def unfile(self, entry: dict) -> None:
+        """Move an album's files back to the waiting area, so discs can trade places safely."""
+        if entry["status"] != "library":
+            return
+        work, folder, moved = WORK / entry["id"], entry["folder"], {}
+        work.mkdir(parents=True, exist_ok=True)
+        for pos, path in self.paths(entry).items():
+            moved[pos] = f"{int(pos):02d}.flac"
+            path.rename(work / moved[pos])
+        entry.update(status="review", reason="Being grouped", files=moved, folder="")
+        self.tidy(folder)
+        self.save()
+
+    def group(self, body: dict) -> None:
+        """Make one album of several discs, numbered in the order given."""
+        with self.lock:
+            ids = body.get("ids")
+            if not isinstance(ids, list) or len(set(map(str, ids))) != len(ids) or not 2 <= len(ids) <= 99:
+                raise Problem("Pick at least two discs")
+            discs = [self.get(str(i)) for i in ids]
+            word = re.sub(r"\s+", " ", str(body.get("word") or "")).strip()[:40]
+            if any(not e["local"] for e in discs):
+                raise Problem("One of these is only on the shared folder now, so it can't be changed from here")
+            lost = [p.name for e in discs for p in self.paths(e).values() if not p.exists()]
+            if lost:
+                raise Problem(f"{lost[0]} is missing on the panel")
+            mbids = {e["meta"]["mbid"] for e in discs}
+            plans, running = [], 0
+            for n, e in enumerate(discs, 1):
+                old = e["meta"]
+                artist = str(body.get("artist") or "")
+                # Names an earlier grouping made up are renumbered too; names people gave are not.
+                made_up = re.escape(e.get("word") or "Track")
+                tracks = []
+                for t in old["tracks"]:
+                    running += 1
+                    unnamed = re.fullmatch(rf"(Track|{made_up}) \d+", t["title"])
+                    tracks.append({"title": f"{word} {running}" if word and unnamed else t["title"],
+                                   "artist": artist if t["artist"] == old["artist"] else t["artist"]})
+                m = clean_meta({**old, "artist": artist, "album": body.get("album"), "year": body.get("year"),
+                                "disc": n, "discs": len(discs), "tracks": tracks}, len(e["seconds"]))
+                if len(mbids) > 1:  # IDs of different releases would make music apps split the set
+                    m.update(mbid="", rgid="")
+                plans.append(m)
+            name = folder_name(plans[0]).casefold()
+            if any(e not in discs and folder_name(e["meta"]).casefold() == name for e in self.entries):
+                raise Problem(f"Another disc is already called “{plans[0]['album']}”. Pick that one too, or use another name")
+            # One story, one cover: the first disc that has one.
+            art = next((COVERS / e["cover"] for e in discs if e["cover"] and (COVERS / e["cover"]).exists()), None)
+            data = art.read_bytes() if art else None
+            for e in discs:
+                self.unfile(e)
+            for e, m in zip(discs, plans):
+                if data:
+                    self.store_cover(e, data)
+                e["word"] = word
+                self.file_album(e["id"], m)
 
     def identify(self, found: dict, discid: str, toc_query: str, seconds: list[int]) -> None:
         try:
@@ -918,7 +976,9 @@ class Importer:
             with smbcopy.Share(self.smb) as share:
                 if smb.get("at") != share.root:  # a new shared folder: nothing of ours is there yet
                     smb.update(at=share.root, files=[])
-                ours = {f.casefold() for f in smb["files"]}  # files this app put there; safe to replace
+                with self.lock:  # files this app put there, for any disc: safe to replace
+                    ours = {f.casefold() for e in self.entries if e["smb"].get("at") == share.root
+                            for f in e["smb"]["files"]}
                 for i, src in enumerate(todo, 1):
                     self.copying = {**(self.copying or {}), "album": title, "file": i, "files": len(todo)}
                     self.push()
@@ -935,8 +995,16 @@ class Importer:
                         return
                 now = {f.casefold() for f in sent}
                 if entry.get("edit", 0) == edit:
-                    for old in [f for f in smb["files"] if f.casefold() not in now]:
-                        share.delete(old)  # the names from before an edit
+                    for old in [f for f in smb["files"] if f.casefold() not in now]:  # names from before an edit
+                        with self.lock:
+                            heir = next((e for e in self.entries if e is not entry and e["status"] == "library" and any(
+                                f"{e['folder']}/{n}".casefold() == old.casefold() for n in e["files"].values())), None)
+                            if heir:  # discs traded places: that name now belongs to another disc
+                                if heir["smb"].get("at") != share.root:
+                                    heir["smb"].update(at=share.root, files=[])
+                                heir["smb"]["files"].append(old)
+                                continue
+                        share.delete(old)
         except smbcopy.Conflict as e:
             return self.copy_failed(entry, "conflict", f"A different file is already there: {e}")
         except FileNotFoundError as e:
