@@ -113,6 +113,9 @@
   .cd-shots label { flex-direction: row; justify-content: center; align-items: center; min-height: 48px; color: var(--text); font-size: 15px; }
   .cd-note { color: var(--muted); font-size: 14px; }
   .cd-edit input.check { border-color: var(--warn); }
+  .cd-tools { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .cd-row .pick { width: 22px; height: 22px; flex: none; }
+  .cd-row .good { color: var(--ok); }
   .cd-group-list { margin: 12px 0; max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
   .cd-group-list .cd-row { cursor: pointer; }
   .cd-group-list .cd-row.on { background: rgba(43,179,192,.08); margin: 0 -12px; padding-left: 12px; padding-right: 12px; }
@@ -278,14 +281,18 @@
         <label class="check" style="margin-top:12px"><input type="checkbox" data-k="smb.login"> Needs a username and password</label>
         <p class="hint" id="smb-login-yes">Enter them under <b>Passwords</b>. <button class="btn small" data-goto="passwords">Open Passwords</button></p>
         <p class="hint" id="smb-login-no">The panel signs in as a guest. The folder must let guests write to it.</p>
-        <label class="check" style="margin-top:12px"><input type="checkbox" data-k="smb.keep_local"> Keep a copy on the panel too</label>
+        <label class="check" style="margin-top:12px"><input type="checkbox" data-k="smb.keep_local"> Keep a copy on the panel too (off: each album is checked, then deleted from the Pi)</label>
         <div class="row" style="margin-top:12px"><button class="btn" id="smb-test">Test</button><button class="btn" id="smb-retry">Try failed copies now</button><button class="btn" id="smb-all">Copy everything again</button></div>
         <p id="smb-result" class="result" role="status" hidden></p>
         <p class="hint" id="smb-msg"></p>
         <p class="hint">If the server is off, albums wait here and copy when it’s back. Without a copy on the panel, albums can’t be renamed from here.</p>
       </div>
     </div>
-    <div class="card"><div class="row" style="justify-content:space-between"><h2>Imported <span id="cd-count" class="muted" style="font-weight:400"></span></h2><input id="cd-filter" placeholder="Find an album…"></div><div id="cd-lib"></div></div>
+    <div class="card"><div class="row" style="justify-content:space-between"><h2>Imported <span id="cd-count" class="muted" style="font-weight:400"></span></h2><input id="cd-filter" placeholder="Find an album…"></div>
+      <div id="cd-tools" class="cd-tools"><label class="check"><input type="checkbox" id="cd-all"> <span id="cd-all-text">Select all</span></label>
+        <div class="row"><button class="btn" id="cd-check" disabled>Check</button><button class="btn danger" id="cd-free" disabled>Check, then delete from the Pi</button></div></div>
+      <div class="cd-prog" id="cd-check-prog" hidden><div class="row"><b></b><button class="btn small" id="cd-check-stop">Stop</button></div><div class="cd-bar"><i></i></div><small></small></div>
+      <div id="cd-lib"></div></div>
   </section>
 
   <section class="tab" id="tab-display">

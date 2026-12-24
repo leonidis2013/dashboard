@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.17.1**
+**Version 1.18.0**
 
 ## What you get
 
@@ -124,7 +124,7 @@ Plug a USB CD drive into the Pi and open **CDs** on the rail. Put a disc in and 
 - **Suggestions.** When a disc isn't recognized, the importer guesses from what came before it: the next disc of a set that's under way (filled in for you, with the same cover, right after another disc of it), the next number of a series (*… 1* is followed by *… 2*), or a second disc of the album you just did. Tap a guess to use it. If an album turns out to have more discs, the earlier ones are renumbered to match. Artist and album boxes also complete names already in your library.
 - **Speeds.** The CDs page shows reading and copying speed, time left and errors fixed. Each album keeps its numbers in the portal.
 - **Shared folder (SMB).** In the portal's **CDs** tab, enter the server's IP address and the folder. The folder starts with the share's name, such as `music/CDs`. If it's password protected, its login goes on the **Passwords** tab; if not, turn off *Needs a username and password* and make sure guests can write to the folder. Save, then press **Test**. If the server is off, albums wait and copy when it's back. Files that were already in the folder are never replaced without asking.
-- **Space.** An album is about 300-400 MB. Turn off *Keep a copy on the panel too* to free the space once an album has been copied.
+- **Checking, and freeing space.** An album is about 300-400 MB. In the portal's *Imported* list, tick albums (or *Select all*) and choose *Check*, or *Check, then delete from the Pi*. Each song's audio is tested, then the file is read back from the shared folder and compared bit for bit. An album is deleted from the Pi only if every song matches; one that doesn't is copied again and re-checked, and otherwise stays. Turn off *Keep a copy on the panel too* to do this by itself after every copy. Albums deleted from the Pi can't be renamed or grouped from the portal.
 - **Backup.** The portal's backup file holds settings only, not music.
 - **Drive power.** Slim USB drives draw a lot when they spin up. Use the official 27 W supply, or a powered USB hub. Keep the drive off the printer's table: vibration causes read errors.
 

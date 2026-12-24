@@ -43,14 +43,18 @@ const CDS = (() => {
     return out.filter(Boolean).join(' · ');
   }
 
+  const sel = new Set(); // albums ticked in the Imported list
+
   function row(e) {
     const s = st.smb || {};
-    const copy = !s.enabled ? '' : { done: 'on the shared folder', pending: 'waiting to copy', error: `<span class="warn">not copied: ${esc(e.smb.error)}</span>`,
+    const v = e.verified;
+    const proof = v ? (v.ok ? '<span class="good">✓ checked</span>' : `<span class="warn">check: ${esc(v.error)}</span>`) : e.todo ? 'waiting to be checked' : '';
+    const copy = !s.enabled ? '' : !e.local ? 'only on the shared folder' : { done: 'on the shared folder', pending: 'waiting to copy', error: `<span class="warn">not copied: ${esc(e.smb.error)}</span>`,
       conflict: `<span class="warn">${esc(e.smb.error)}</span>` }[e.smb.state] || '';
     const bad = badText(e);
-    const parts = [esc(e.meta.artist), e.meta.year, `${e.count} tracks`, e.status === 'review' ? `<span class="${e.check ? '' : 'warn'}">${esc(e.reason)}</span>` : copy,
+    const parts = [esc(e.meta.artist), e.meta.year, `${e.count} tracks`, e.status === 'review' ? `<span class="${e.check ? '' : 'warn'}">${esc(e.reason)}</span>` : copy, e.status === 'review' ? '' : proof,
       bad && `<span class="warn">${esc(bad)}</span>`].filter(Boolean).join(' · ');
-    return `<div class="cd-row" data-id="${e.id}">${cover(e)}<div class="t"><b>${esc(e.meta.album)}</b>${e.meta.discs > 1 ? ` <span class="muted">disc ${e.meta.disc} of ${e.meta.discs}</span>` : ''}<div>${parts}</div>${e.stats ? `<div>${esc(statText(e))}</div>` : ''}</div>
+    return `<div class="cd-row" data-id="${e.id}">${e.status === 'library' ? `<input type="checkbox" class="pick" ${sel.has(e.id) ? 'checked' : ''} aria-label="Select ${esc(e.meta.album)}">` : ''}${cover(e)}<div class="t"><b>${esc(e.meta.album)}</b>${e.meta.discs > 1 ? ` <span class="muted">disc ${e.meta.disc} of ${e.meta.discs}</span>` : ''}<div>${parts}</div>${e.stats ? `<div>${esc(statText(e))}</div>` : ''}</div>
       ${e.smb.state === 'conflict' ? '<button class="btn small" data-a="replace">Replace it</button>' : ''}
       ${e.check ? `<button class="btn small primary" data-a="send">${s.enabled ? 'Send' : 'Save'}</button>` : ''}
       ${e.local ? `<button class="btn small ${e.status === 'review' && !e.check ? 'primary' : ''}" data-a="edit">${e.status === 'review' && !e.check ? 'Fix' : 'Edit'}</button>` : ''}
@@ -74,6 +78,7 @@ const CDS = (() => {
     const s = st.smb || {};
     $('smb-msg').innerHTML = !s.enabled ? (s.ready ? '<b style="color:var(--warn)">Copying is turned off.</b>' : '') : s.copying ? `Copying “${esc(s.copying.album)}”, file ${s.copying.file} of ${s.copying.files}${s.copying.mbps != null ? ` · ${s.copying.mbps} MB/s · ${size(s.copying.mb)} of ${size(s.copying.total_mb)}` : ''}`
       : s.failed ? `<b style="color:var(--warn)">${esc(s.error)}</b>` : s.waiting ? `${s.waiting} waiting to copy` : st.albums ? 'Everything is copied ✓' : '';
+    drawCheck();
     if (rev === st.rev) return;
     rev = st.rev;
     const find = $('cd-filter').value.trim().toLowerCase();
@@ -87,6 +92,7 @@ const CDS = (() => {
     $('cd-review-card').hidden = !review.length;
     $('cd-review').innerHTML = review.map(row).join('');
     $('cd-lib').innerHTML = lib.map(row).join('') || `<p class="muted">${find ? 'No match' : 'Nothing imported yet'}</p>`;
+    drawTools();
     $('cd-count').textContent = `${st.albums} discs · ${((st.free_mb || 0) / 1000).toFixed(1)} GB free on the panel`;
     if (edit) {
       const slot = document.querySelector(`[data-slot="${edit.id}"]`);
@@ -142,6 +148,55 @@ const CDS = (() => {
     drawEditor();
   }
   function closeEditor() { document.getElementById('cd-editor')?.remove(); edit = null; }
+
+  // ------------------------------------------------------------ check the shared folder, free the Pi
+  const shown = () => { const f = $('cd-filter').value.trim().toLowerCase(); return entries.filter((e) => e.status === 'library' && (!f || `${e.meta.artist} ${e.meta.album}`.toLowerCase().includes(f))); };
+  const sizeOf = (list) => list.reduce((n, e) => n + (e.stats?.size_mb || 0), 0);
+
+  function drawTools() {
+    const all = shown(), ids = new Set(entries.map((e) => e.id));
+    [...sel].forEach((id) => { if (!ids.has(id)) sel.delete(id); });
+    const picked = entries.filter((e) => sel.has(e.id)), here = picked.filter((e) => e.local);
+    $('cd-tools').hidden = !all.length;
+    const n = all.filter((e) => sel.has(e.id)).length;
+    $('cd-all').checked = !!all.length && n === all.length;
+    $('cd-all').indeterminate = n > 0 && n < all.length;
+    $('cd-all-text').textContent = picked.length ? `${picked.length} selected` : `Select all ${all.length}`;
+    $('cd-check').disabled = !picked.length;
+    $('cd-free').disabled = !here.length;
+    $('cd-free').textContent = here.length ? `Check, then delete from the Pi (${size(sizeOf(here))})` : 'Check, then delete from the Pi';
+  }
+
+  function drawCheck() {
+    const c = st.check, el = $('cd-check-prog');
+    el.hidden = !c;
+    if (!c) return;
+    el.querySelector('b').textContent = c.error ? `${c.error}. Trying again in a minute` : c.album ? `Checking “${c.album}”` : 'Waiting for copies to finish';
+    const part = (c.done + (c.percent || 0) / 100) / c.total * 100;
+    el.querySelector('i').style.width = part + '%';
+    el.querySelector('small').textContent = `Album ${Math.min(c.done + 1, c.total)} of ${c.total}${c.file ? ` · song ${c.file} of ${c.files}` : ''}${c.mbps ? ` · ${c.mbps} MB/s` : ''}${c.free ? ' · each one is deleted from the Pi only if every song matches' : ''}`;
+  }
+
+  $('cd-lib').addEventListener('change', (ev) => {
+    if (!ev.target.classList.contains('pick')) return;
+    const id = ev.target.closest('[data-id]').dataset.id;
+    if (ev.target.checked) sel.add(id); else sel.delete(id);
+    drawTools();
+  });
+  $('cd-all').addEventListener('change', (ev) => {
+    shown().forEach((e) => (ev.target.checked ? sel.add(e.id) : sel.delete(e.id)));
+    document.querySelectorAll('#cd-lib .pick').forEach((p) => (p.checked = sel.has(p.closest('[data-id]').dataset.id)));
+    drawTools();
+  });
+  async function startCheck(free) {
+    const picked = entries.filter((e) => sel.has(e.id) && (!free || e.local));
+    if (free && !confirm(`Check ${picked.length} album${picked.length > 1 ? 's' : ''} against the shared folder, then delete the Pi’s copy?\n\nEvery song is read back and compared first. Anything that doesn’t match stays on the Pi.\n\nAlbums deleted from the Pi can’t be renamed or grouped here any more.`)) return;
+    const r = await act('check', { ids: picked.map((e) => e.id), free }, 'Checking');
+    if (r) { sel.clear(); rev = -1; render(); }
+  }
+  $('cd-check').onclick = () => startCheck(false);
+  $('cd-free').onclick = () => startCheck(true);
+  $('cd-check-stop').onclick = () => act('check/stop', {}, 'Stopped');
 
   // ------------------------------------------------------------ several discs, one story
   // Names that say nothing (same rule as in cds.py), so they can be numbered.

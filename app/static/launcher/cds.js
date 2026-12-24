@@ -97,6 +97,9 @@ const CDS = (() => {
     const c = m.copying;
     if (c) return `<h4>Copying to the shared folder</h4><div class="cd-line"><b>${esc(c.album)}</b><span class="muted">file ${c.file} of ${c.files}${c.eta != null ? ` · ${clock(c.eta)} left` : ''}</span></div>
       <div class="bar"><div class="bar-fill" style="width:${c.percent || 0}%"></div></div>${c.mbps == null ? '' : tiles([['Speed', `${c.mbps} MB/s`], ['Copied', `${size(c.mb)} of ${size(c.total_mb)}`], ['Elapsed', clock(c.elapsed)], ['Albums waiting', m.waiting]])}`;
+    const k = (state.cds || {}).check;
+    if (k) return `<h4>Checking the shared folder</h4><div class="cd-line"><b>${esc(k.error || k.album || 'Waiting for copies to finish')}</b><span class="muted">album ${Math.min(k.done + 1, k.total)} of ${k.total}</span></div>
+      <div class="bar"><div class="bar-fill" style="width:${(k.done + (k.percent || 0) / 100) / k.total * 100}%"></div></div>`;
     if (!m.enabled) return `<div class="cd-line"><span>${m.ready ? 'Copying to the shared folder is turned off.' : 'No shared folder yet. Enter it in the admin portal’s CDs tab.'}</span>${m.ready ? btn('copyon', 'Turn on', 'primary') : ''}</div>`;
     if (last.copy) return `<h4>Last copy</h4><div class="cd-line"><b>${esc(last.copy.album)}</b></div>` + tiles([['Speed', `${last.copy.mbps} MB/s`], ['Size', size(last.copy.mb)], ['Time', clock(last.copy.seconds)], ['Albums waiting', m.waiting]]);
     return '';

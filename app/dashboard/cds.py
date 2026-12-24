@@ -11,6 +11,7 @@ the SMB folder. The music and its index live in the dashboard-music named volume
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -145,6 +146,20 @@ def encode(wav: Path, out: Path) -> None:
     wav.unlink()
 
 
+def damaged(path: Path) -> bool:
+    """Decode the whole song and compare it with the checksum of the audio stored inside it."""
+    p = subprocess.run(["flac", "--test", "--silent", str(path)], stdin=subprocess.DEVNULL, capture_output=True)
+    return p.returncode != 0
+
+
+def digest(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def write_tags(path: Path, meta: dict, pos: int, discid: str, cover: Path | None) -> None:
     t = meta["tracks"][pos - 1]
     tags = {"TITLE": t["title"], "ARTIST": t["artist"], "ALBUM": meta["album"], "ALBUMARTIST": meta["artist"],
@@ -199,6 +214,8 @@ class Importer:
         self.disc: dict = {"state": "none"}
         self.drive: dict = {"connected": False}
         self.copying: dict | None = None
+        self.checking: dict | None = None   # comparing the shared folder with the panel
+        self.checks = {"done": 0, "wait": 0.0, "error": ""}
         self.note = ""
         self.rev = 0
         self.threads: list[threading.Thread] = []
@@ -261,10 +278,17 @@ class Importer:
                 free = None
             return {"drive": self.drive, "disc": self.disc, "rev": self.rev,
                     "review": len(self.entries) - len(lib), "albums": len(lib), "free_mb": free and free // 10**6,
-                    "last": self.last_stats(lib),
+                    "last": self.last_stats(lib), "check": self.check_state(),
                     "smb": {"enabled": bool(self.smb["enabled"]), "ready": bool(self.smb["server"] and self.smb["folder"]),
                             "waiting": len(waiting), "failed": len(failed),
                             "copying": self.copying, "error": failed[0]["smb"].get("error", "") if failed else ""}}
+
+    def check_state(self) -> dict | None:
+        left = [e for e in self.entries if e.get("todo")]
+        if not left:
+            return None
+        return {"done": self.checks["done"], "total": self.checks["done"] + len(left), "error": self.checks["error"],
+                "free": any(e["todo"] == "free" for e in left), **(self.checking or {})}
 
     @staticmethod
     def last_stats(lib: list[dict]) -> dict:
@@ -779,6 +803,8 @@ class Importer:
                     if ext != cover.suffix:
                         (dest / f"cover{ext}").unlink(missing_ok=True)
                 shutil.copyfile(cover, dest / f"cover{cover.suffix}")
+            for k in ("verified", "sums"):
+                entry.pop(k, None)
             entry.update(status="library", reason="", check=False, meta=meta, candidates=[], files=names, folder=folder)
             entry["smb"].update(state="pending", error="", next=0)
             entry["edit"] = entry.get("edit", 0) + 1
@@ -924,6 +950,114 @@ class Importer:
         self.push()
         self.wake_copy.set()
 
+    def check(self, ids: list, free: bool) -> None:
+        """Queue albums to be compared with the shared folder; free = then delete the panel's copy."""
+        with self.lock:
+            if not self.smb["enabled"]:
+                raise Problem("Turn on copying to the shared folder first")
+            picked = [e for e in self.entries if e["id"] in set(map(str, ids)) and e["status"] == "library"]
+            if free:
+                picked = [e for e in picked if e["local"]]
+            if not picked:
+                raise Problem("Pick at least one album" if not free else "None of these are on the panel any more")
+            if not self.check_state():
+                self.checks.update(done=0)
+            self.checks.update(wait=0.0, error="")
+            for e in picked:
+                e["todo"] = "free" if free else e.get("todo") or "check"
+                e.pop("verified", None)
+            self.save()
+        self.wake_copy.set()
+
+    def stop_checks(self) -> None:
+        with self.lock:
+            for e in self.entries:
+                e.pop("todo", None)
+            self.checks.update(done=0, wait=0.0, error="")
+            self.save()
+
+    def compare(self, entry: dict) -> str:
+        """Read an album back from the shared folder. Returns what is wrong, or "" if it is all there."""
+        from . import smbcopy
+        with self.lock:
+            folder, names, local = entry["folder"], list(entry["files"].values()), entry["local"]
+            known = dict(entry.get("sums") or {})
+            sizes = [(MUSIC / folder / n).stat().st_size for n in names] if local else []
+        meter, shown = Meter(), [0.0]
+        total = sum(sizes) or None
+
+        def got(n: int) -> None:
+            meter.add(n)
+            now = time.monotonic()
+            if now - shown[0] >= 1:
+                shown[0] = now
+                self.checking = {**(self.checking or {}), "mbps": round(meter.rate / 1e6, 1),
+                                 "percent": min(100, round(meter.total / total * 100)) if total else None}
+                self.push()
+
+        if not local and not known:
+            return "The panel has no copy or checksum left to compare with"
+        sums = {}
+        with smbcopy.Share(self.smb) as share:
+            for i, name in enumerate(names, 1):
+                self.checking = {**(self.checking or {}), "album": entry["meta"]["album"], "file": i, "files": len(names)}
+                self.push()
+                if local:
+                    src = MUSIC / folder / name
+                    if damaged(src):
+                        return f"{name} is damaged on the panel. Import this disc again"
+                    want = digest(src)
+                else:
+                    want = known.get(name)
+                there = share.digest(f"{folder}/{name}", got)
+                if there is None:
+                    return f"{name} is missing from the shared folder"
+                if there != want:
+                    return f"{name} is different on the shared folder"
+                sums[name] = there
+                if self.stop.is_set() or not entry.get("todo"):
+                    return "Stopped"
+        with self.lock:
+            entry["sums"] = sums
+        return ""
+
+    def check_album(self, entry: dict) -> None:
+        from . import smbcopy
+        with self.lock:
+            edit, free = entry.get("edit", 0), entry["todo"] == "free"
+            copied = entry["smb"]["state"] == "done"
+            why = "" if copied else "Not on the shared folder yet" + (
+                f": {entry['smb']['error']}" if entry["smb"].get("error") else "")
+        self.checking = {"album": entry["meta"]["album"]}
+        if copied:
+            try:
+                why = self.compare(entry)
+                if why and free and "shared folder" in why:  # the panel's copy is fine: send it again, once
+                    self.copy_album(entry, then_free=False)
+                    self.copying = None
+                    why = self.compare(entry) if entry["smb"]["state"] == "done" else entry["smb"]["error"]
+            except Exception as e:  # the server went away: keep everything, try again later
+                log.warning("Checking the shared folder: %s", e)
+                self.checks.update(error=smbcopy.friendly(e), wait=time.time() + 60)
+                self.push()
+                return
+        with self.lock:
+            self.checks["error"] = ""
+            if entry not in self.entries or not entry.get("todo"):
+                return
+            if entry.get("edit", 0) != edit:
+                return  # changed meanwhile: it is copied and checked again
+            entry.pop("todo")
+            self.checks["done"] += 1
+            entry["verified"] = {"ok": not why, "error": why, "at": int(time.time())}
+            if not why and free and entry["local"]:
+                folder = entry["folder"]
+                for n in entry["files"].values():
+                    (MUSIC / folder / n).unlink(missing_ok=True)
+                entry["local"] = False
+                self.tidy(folder)
+            self.save()
+
     def copy_loop(self) -> None:
         while not self.stop.is_set():
             self.wake_copy.wait(15)
@@ -942,6 +1076,25 @@ class Importer:
                     self.copy_failed(entry, "error", str(e))
                 self.copying = None
                 self.push()
+            # Then the checks, one album at a time, so new albums still get copied in between.
+            while not self.stop.is_set() and self.smb["enabled"] and self.checks["wait"] <= time.time():
+                with self.lock:
+                    entry = next((e for e in self.entries if e.get("todo")), None)
+                    busy = any(e["status"] == "library" and e["local"] and e["smb"]["state"] == "pending" for e in self.entries)
+                if not entry or busy:
+                    if busy:
+                        self.wake_copy.set()
+                    break
+                try:
+                    self.check_album(entry)
+                except Exception as e:
+                    log.exception("Checking an album")
+                    with self.lock:
+                        entry.pop("todo", None)
+                        entry["verified"] = {"ok": False, "error": str(e), "at": int(time.time())}
+                        self.save()
+                self.checking = None
+                self.push()
 
     def copy_failed(self, entry: dict, state: str, why: str) -> None:
         with self.lock:
@@ -950,7 +1103,7 @@ class Importer:
             s.update(state=state, error=why, next=time.time() + min(900, 30 * 2 ** min(s["tries"], 5)))
             self.save()
 
-    def copy_album(self, entry: dict) -> None:
+    def copy_album(self, entry: dict, then_free: bool = True) -> None:
         from . import smbcopy  # only needed when a shared folder is used
         smb = entry["smb"]
         with self.lock:
@@ -1021,11 +1174,8 @@ class Importer:
             smb.update(state="done", error="", tries=0, replace=False, files=sent, copied=int(time.time()),
                        stats={"seconds": round(meter.elapsed, 1), "mb": round(meter.total / 1e6, 1),
                               "mbps": round(meter.total / 1e6 / max(0.1, meter.elapsed), 1)})
-            if not self.smb["keep_local"]:
-                for n in entry["files"].values():
-                    (MUSIC / folder / n).unlink(missing_ok=True)
-                entry["local"] = False
-                self.tidy(folder)
+            if then_free and not self.smb["keep_local"]:
+                entry["todo"] = "free"  # deleted from the panel once it has been checked
             self.save()
 
     # Start / stop -------------------------------------------------------------
@@ -1046,7 +1196,7 @@ class Importer:
             t.join(5)
 
     def listing(self) -> list[dict]:
-        hide = ("toc", "discid", "seconds")
+        hide = ("toc", "discid", "seconds", "sums")
         with self.lock:
             out = [{**{k: v for k, v in e.items() if k not in hide}, "count": len(e["seconds"]),
                     "suggest": [{k: s[k] for k in ("key", "label")} for s in self.suggestions(e)]

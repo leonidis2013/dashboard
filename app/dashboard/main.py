@@ -254,6 +254,17 @@ def cds_delete(eid: str):
     return _cd(cds.importer.delete, eid)
 
 
+@app.post("/api/cds/check", dependencies=[admin])
+def cds_check(body: dict):
+    ids = body.get("ids")
+    return _cd(cds.importer.check, ids if isinstance(ids, list) else [], bool(body.get("free")))
+
+
+@app.post("/api/cds/check/stop", dependencies=[admin])
+def cds_check_stop():
+    return _cd(cds.importer.stop_checks)
+
+
 @app.post("/api/cds/group", dependencies=[admin])
 def cds_group(body: dict):
     return _cd(cds.importer.group, body)

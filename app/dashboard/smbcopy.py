@@ -5,6 +5,7 @@ extra permissions.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import uuid
 from pathlib import Path
@@ -72,6 +73,17 @@ class Share:
     def size(self, rel: str) -> int | None:
         p = self._path(rel)
         return smbclient.stat(p).st_size if smbpath.exists(p) else None
+
+    def digest(self, rel: str, got=lambda n: None) -> str | None:
+        """Read a file back from the share and return its SHA-256; None if it isn't there."""
+        if self.size(rel) is None:
+            return None
+        h = hashlib.sha256()
+        with smbclient.open_file(self._path(rel), mode="rb") as f:
+            while chunk := f.read(CHUNK):
+                h.update(chunk)
+                got(len(chunk))
+        return h.hexdigest()
 
     def put(self, src: Path, rel: str, replace: bool, sent=lambda n: None) -> None:
         """Copy one file under a temporary name, check its size, then give it its real name."""
