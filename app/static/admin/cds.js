@@ -168,11 +168,22 @@ const CDS = (() => {
   }
   document.querySelector('[data-k="smb.login"]').addEventListener('input', showLogin);
 
+  // The test result stays right under the button until something here changes.
+  function result(text, kind = '') {
+    const el = $('smb-result');
+    el.hidden = !text; el.className = 'result ' + kind; el.textContent = text;
+  }
+  document.querySelectorAll('[data-k^="smb."]').forEach((el) => el.addEventListener('input', () => result('')));
   $('smb-test').onclick = async () => {
-    if (dirty) { $('smb-msg').textContent = 'Save first, then test.'; return; }
-    $('smb-msg').textContent = 'Testing…';
-    try { const r = await post('/api/test/smb'); toast(r.ok ? 'Connected, and files can be written ✓' : r.error, !r.ok); } catch (e) { toast(e.message, true); }
-    render();
+    if (dirty) { result('Save your changes first, then test.'); return; }
+    result('Testing…');
+    $('smb-test').disabled = true;
+    try {
+      const r = await post('/api/test/smb');
+      if (!r.ok) result('✕ ' + r.error, 'bad');
+      else result('✓ Connected, and files can be written.' + (cfg.smb.enabled ? '' : ' Tick “Copy finished albums to a shared folder” to start copying.'), 'ok');
+    } catch (e) { result('✕ ' + e.message, 'bad'); }
+    $('smb-test').disabled = false;
   };
   $('smb-retry').onclick = () => act('copy', {}, 'Trying again');
   $('smb-all').onclick = () => confirm('Copy every album that is on the panel to the shared folder again?') && act('copy', { everything: true }, 'Copying');

@@ -82,6 +82,9 @@
     .health .btn { min-height: 40px; }
     code { word-break: break-all; }
   }
+  .result { margin: 12px 0 0; padding: 10px 14px; border-radius: 9px; font-size: 14px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); }
+  .result.ok { background: #14321b; border-color: #2b6a3a; color: #8fe3a2; }
+  .result.bad { background: #3d1518; border-color: #5a1d22; color: #ffb3b8; }
   .cd-bar { height: 10px; background: var(--panel-2); border-radius: 6px; overflow: hidden; margin-top: 12px; }
   .cd-bar i { display: block; height: 100%; background: var(--accent); }
   .cd-row { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -236,6 +239,7 @@
         <p class="hint" id="smb-login-no">The panel signs in as a guest. The folder must let guests write to it.</p>
         <label class="check" style="margin-top:12px"><input type="checkbox" data-k="smb.keep_local"> Keep a copy on the panel too</label>
         <div class="row" style="margin-top:12px"><button class="btn" id="smb-test">Test</button><button class="btn" id="smb-retry">Try failed copies now</button><button class="btn" id="smb-all">Copy everything again</button></div>
+        <p id="smb-result" class="result" role="status" hidden></p>
         <p class="hint" id="smb-msg"></p>
         <p class="hint">If the server is off, albums wait here and copy when it’s back. Without a copy on the panel, albums can’t be renamed from here.</p>
       </div>
