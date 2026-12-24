@@ -19,8 +19,11 @@
 #cd-now-bar:empty, #cd-now-btns:empty { display: none; }
 
 .cd-rev { display: flex; gap: 18px; align-items: flex-start; border-color: #4d3c12; }
+.cd-rev.check { border-color: var(--line); }
+.cd-rev.check .why { color: var(--accent); }
 .cd-rev > .cd-art { width: 96px; height: 96px; }
 .cd-rev .why { color: var(--warn); font-size: 17px; }
+.cd-qr { width: 132px; flex: none; }
 .cd-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; }
 .cd-pick { display: flex; align-items: center; gap: 14px; text-align: left; border: 1px solid var(--line); background: var(--panel-2); border-radius: 12px; padding: 8px; min-height: 88px; }
 .cd-pick:active { filter: brightness(1.3); }

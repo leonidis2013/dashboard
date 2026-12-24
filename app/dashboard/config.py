@@ -57,7 +57,7 @@ DEFAULTS: dict = {
     "mqtt": {"enabled": False, "host": "homeassistant.local", "port": 1883,
              "username": "", "password": "", "discovery_prefix": "homeassistant"},
     # CD import: rip discs in a USB CD drive, and copy finished albums to a shared folder.
-    "cds": {"enabled": True, "auto_import": True, "eject": True, "country": "US"},
+    "cds": {"enabled": True, "auto_import": True, "confirm": True, "eject": True, "country": "US"},
     "smb": {"enabled": False, "server": "", "folder": "", "login": True,
             "username": "", "password": "", "keep_local": True},
     "updates": {"repo": "leonidis2013/dashboard", "branch": "main"},

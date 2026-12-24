@@ -12,8 +12,8 @@ RUN mkdir -p /out; \
     lic=$(find . -iname 'LICENSE*' -path '*plex*' | head -1); [ -n "$lic" ] && cp "$lic" /out/LICENSE.txt || true
 
 FROM python:3.12-slim
-# CD import: read discs, make FLAC files and tag them.
-RUN apt-get update && apt-get install -y --no-install-recommends cdparanoia flac && rm -rf /var/lib/apt/lists/*
+# CD import: read discs, make FLAC files and tag them, read track lists from photos.
+RUN apt-get update && apt-get install -y --no-install-recommends cdparanoia flac tesseract-ocr && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY app/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

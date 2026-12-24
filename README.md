@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.13.3**
+**Version 1.14.0**
 
 ## What you get
 
@@ -29,6 +29,7 @@ A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail
 - **On-screen Settings** (the gear at the bottom of the rail):
   - update the panel software and Raspberry Pi OS from the touchscreen, with step-by-step progress and a log
   - reload, turn the screen off, restart the browser, or reboot (with hold-to-confirm)
+  - scan a QR code to open the admin portal on your phone
   - see the panel's address, the admin portal link, CPU temperature and uptime
 - **Remote control** in the portal's Remote tab: watch the touchscreen live and click, scroll and type on it from any browser. It's for troubleshooting; the screen stays awake while you're connected.
 - **Admin portal** at `http://<panel>:8080/admin`, behind a password: apps, tiles, display, integrations, a live screenshot of the panel, reload / restart browser / reboot, update from GitHub, and backup/restore.
@@ -114,7 +115,9 @@ Plug a USB CD drive into the Pi and open **CDs** on the rail. Put a disc in and 
 4. ejects the disc and says it's ready for the next one
 5. copies the album to your shared folder
 
-- **Needs a look.** Discs that aren't recognized, match more than one album, or have unreadable tracks wait there. The rip is kept, so you can go on with other discs. Tap the right album on the panel, or use the portal's **CDs** tab to search by name or barcode, type names or choose a cover picture.
+- **Check before sending.** Every finished album waits under *Waiting for you*, where you can edit anything before it's filed and copied to the shared folder. Meanwhile, keep feeding in discs. To let recognized albums go straight through, turn off *Let me check each album before it's sent* in the portal's **CDs** tab.
+- **Needs fixing.** Discs that aren't recognized, match more than one album, or have unreadable tracks always wait there. The rip is kept, so you can go on with other discs. Tap the right album on the panel, or use the portal's **CDs** tab to search by name or barcode, type names or choose a cover picture.
+- **Photos from your phone.** Scan the QR code shown next to a disc that needs a look (or the one in Settings), then use *Photo of the cover* and *Scan the back of the case*. Drag the dots to the corners and the picture is straightened. The track list is read on the panel itself, nothing is sent out, and titles it isn't sure of are outlined for you to check. A second photo from another angle fills in what glare hid.
 - **Shared folder (SMB).** In the portal's **CDs** tab, enter the server's IP address and the folder. The folder starts with the share's name, such as `music/CDs`. If it's password protected, its login goes on the **Passwords** tab; if not, turn off *Needs a username and password* and make sure guests can write to the folder. Save, then press **Test**. If the server is off, albums wait and copy when it's back. Files that were already in the folder are never replaced without asking.
 - **Space.** An album is about 300-400 MB. Turn off *Keep a copy on the panel too* to free the space once an album has been copied.
 - **Backup.** The portal's backup file holds settings only, not music.

@@ -258,14 +258,25 @@ def cds_cover(eid: str):
     return FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
-@app.put("/api/cds/entry/{eid}/cover", dependencies=[admin])
-async def cds_set_cover(eid: str, request: Request):
+async def _picture(request: Request, limit: int) -> bytes:
     data = bytearray()
     async for chunk in request.stream():
         data += chunk
-        if len(data) > cds.cdmeta.MAX_COVER:
-            raise HTTPException(413, "That picture is too big (15 MB at most)")
-    return await run_in_threadpool(_cd, cds.importer.set_cover, eid, bytes(data))
+        if len(data) > limit:
+            raise HTTPException(413, f"That picture is too big ({limit >> 20} MB at most)")
+    return bytes(data)
+
+
+@app.put("/api/cds/entry/{eid}/cover", dependencies=[admin])
+async def cds_set_cover(eid: str, request: Request):
+    data = await _picture(request, cds.cdmeta.MAX_COVER)
+    return await run_in_threadpool(_cd, cds.importer.set_cover, eid, data)
+
+
+@app.post("/api/cds/entry/{eid}/scan", dependencies=[admin])
+async def cds_scan_case(eid: str, request: Request):
+    data = await _picture(request, 25 << 20)
+    return await run_in_threadpool(_cd, cds.importer.scan_case, eid, data)
 
 
 @app.post("/api/cds/copy", dependencies=[admin])

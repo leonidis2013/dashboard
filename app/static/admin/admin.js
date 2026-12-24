@@ -76,7 +76,8 @@ async function start() {
   $('app').hidden = false;
   cfg = await api('/api/config');
   render();
-  const tab = location.hash.slice(1);
+  const [tab, item] = location.hash.slice(1).split('=');  // #cds=<album> comes from the panel's QR code
+  if (tab === 'cds' && item && window.CDS) CDS.openWhenReady(item);
   if (tab && tab !== 'status') document.querySelector(`#tabs button[data-tab="${tab}"]`)?.click();
   refreshStatus();
   shot();

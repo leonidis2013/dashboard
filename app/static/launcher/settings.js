@@ -82,7 +82,7 @@ const SETTINGS = (() => {
 
         <div class="card">
           <h4>Panel</h4>
-          <div class="st-kv" id="st-info"></div>
+          <div class="st-panel"><div class="st-kv" id="st-info"></div><div class="st-qr" id="st-qr"></div></div>
         </div>
       </section></div>`;
 
@@ -179,6 +179,7 @@ const SETTINGS = (() => {
         <span>CPU temp</span><b class="${h.throttled && h.throttled !== '0x0' ? 'warn' : ''}">${h.cpu_temp_c ?? '–'} °C${h.throttled && h.throttled !== '0x0' ? ' · throttled' : ''}</b>
         <span>Uptime</span><b>${h.uptime_seconds ? fmtUp(h.uptime_seconds) : '–'}</b>
         <span>Model</span><b>${esc(h.model || '–')}</b>`;
+      setHTML(q('#st-qr'), i.portal ? QR.svg(i.portal) + '<span>Scan to open the admin portal</span>' : '');
     } catch { /* ignore */ }
     S.infoTimer = setTimeout(refreshInfo, 10000);
   }

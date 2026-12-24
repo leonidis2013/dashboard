@@ -131,6 +131,7 @@ class Importer:
     def __init__(self) -> None:
         self.lock = threading.RLock()     # guards the index and moving files around
         self.entries: list[dict] = []
+        self.scanning = threading.Lock()
         self.stop = threading.Event()
         self.cancel = threading.Event()
         self.wake_copy = threading.Event()
@@ -388,7 +389,11 @@ class Importer:
             reason = f"{len(missing)} track{'s' * (len(missing) > 1)} couldn't be read"
         else:
             reason = ""
-        entry = {"id": eid, "status": "review", "reason": reason, "discid": toc.discid, "toc": toc.query,
+        # Nothing wrong with it, but the user wants to see it before it is filed and copied.
+        check = not reason and bool(self.cfg["confirm"])
+        if check:
+            reason = "Check the details, then send it"
+        entry = {"id": eid, "check": check, "status": "review", "reason": reason, "discid": toc.discid, "toc": toc.query,
                  "seconds": seconds, "meta": cands[0] if cands else blank_meta(len(seconds)), "candidates": cands,
                  "bad": bad, "files": files, "folder": "", "cover": "", "local": True, "added": int(time.time()),
                  "smb": {"state": "pending", "files": []}}
@@ -410,7 +415,7 @@ class Importer:
         ejected = self.cfg["eject"] and cddrive.eject(dev)
         nxt = " Ready for the next disc." if ejected else ""
         if reason:
-            self.alert("CD needs a name" if not missing else "CD needs a look", f"{reason}.{nxt}", "warn", 20)
+            self.alert(m["album"] if check else "CD needs a name" if not missing else "CD needs a look", f"{reason}.{nxt}", "info" if check else "warn", 20)
         else:
             extra = f" {len(bad)} track{'s' * (len(bad) > 1)} may have a click." if bad else ""
             self.alert(m["album"], f"{m['artist']} — imported.{extra}{nxt}", "warn" if bad else "success", 12)
@@ -487,7 +492,7 @@ class Importer:
                     if ext != cover.suffix:
                         (dest / f"cover{ext}").unlink(missing_ok=True)
                 shutil.copyfile(cover, dest / f"cover{cover.suffix}")
-            entry.update(status="library", reason="", meta=meta, candidates=[], files=names, folder=folder)
+            entry.update(status="library", reason="", check=False, meta=meta, candidates=[], files=names, folder=folder)
             entry["smb"].update(state="pending", error="", next=0)
             entry["edit"] = entry.get("edit", 0) + 1
             self.save()
@@ -570,6 +575,19 @@ class Importer:
         self.store_cover(entry, data)
         if entry["status"] == "library":
             self.file_album(eid, entry["meta"])
+
+    def scan_case(self, eid: str, photo: bytes) -> dict:
+        """Suggest names from a photo of the back of the case. Changes nothing by itself."""
+        from . import cdscan
+        entry = self.get(eid)
+        if not self.scanning.acquire(blocking=False):
+            raise Problem("Another photo is being read; try again in a moment")
+        try:
+            return cdscan.read_case(photo, len(entry["seconds"]))
+        except cdscan.Unreadable as e:
+            raise Problem(str(e)) from e
+        finally:
+            self.scanning.release()
 
     def delete(self, eid: str) -> None:
         """Remove an album from the panel. Copies on the shared folder are left alone."""

@@ -2,7 +2,7 @@
 'use strict';
 
 const CDS = (() => {
-  let entries = [], rev = -1, built = false;
+  let entries = [], rev = -1, built = false, portal = '';
   const q = (s) => document.querySelector('#view-cds ' + s);
   const active = () => $('view-cds').classList.contains('active');
 
@@ -58,14 +58,16 @@ const CDS = (() => {
   }
 
   function reviewHtml(e) {
-    const picks = (e.candidates || []).map((c, i) => `<button class="cd-pick" data-act="pick" data-i="${i}">${art(caa(c.mbid))}
+    const picks = (e.check ? [] : e.candidates || []).map((c, i) => `<button class="cd-pick" data-act="pick" data-i="${i}">${art(caa(c.mbid))}
       <div><b>${esc(c.album)}</b><span>${esc(c.artist)}</span><br><span>${esc([c.year, c.country, c.discs > 1 ? `disc ${c.disc} of ${c.discs}` : '', c.disambiguation].filter(Boolean).join(' · '))}</span></div></button>`).join('');
-    return `<div class="card cd-rev" data-id="${e.id}">${art(coverOf(e))}<div class="cd-info">
-      <div><b style="font-size:20px">${esc(e.meta.album)}</b> <span class="muted">${e.count} tracks</span></div>
+    return `<div class="card cd-rev ${e.check ? 'check' : ''}" data-id="${e.id}">${art(coverOf(e))}<div class="cd-info">
+      <div><b style="font-size:20px">${esc(e.meta.album)}</b> <span class="muted">${esc([e.meta.artist, e.meta.year, `${e.count} tracks`].filter(Boolean).join(' · '))}</span></div>
       <div class="why">${esc([e.reason, badText(e)].filter(Boolean).join(' · '))}</div>
-      ${picks ? `<div class="cd-picks">${picks}</div>` : '<div class="muted">Type the names in the admin portal’s CDs tab, from your phone or computer.</div>'}
-      <div class="pp-row wrap">${btn('lookup', 'Look up again')}${btn('keep', 'Keep as shown')}
-        <button class="pp-btn small danger hold" data-hold="delete">Delete<small>hold</small></button></div></div></div>`;
+      ${picks ? `<div class="cd-picks">${picks}</div>` : ''}
+      <div class="muted">Scan the code with your phone to edit the names, or to photograph the cover and the back of the case.</div>
+      <div class="pp-row wrap">${e.check ? btn('keep', state.cds.smb?.enabled ? 'Looks good, send it' : 'Looks good', 'primary') : btn('lookup', 'Look up again') + btn('keep', 'Keep as shown')}
+        <button class="pp-btn small danger hold" data-hold="delete">Delete<small>hold</small></button></div></div>
+      ${portal ? `<div class="cd-qr">${QR.svg(`${portal}#cds=${e.id}`)}</div>` : ''}</div>`;
   }
 
   function itemHtml(e) {
@@ -114,7 +116,7 @@ const CDS = (() => {
     if (!built || !active()) return;
     for (const [part, html] of Object.entries(now())) setHTML(q('#cd-now-' + part), html);
     const rev = entries.filter((e) => e.status === 'review'), lib = entries.filter((e) => e.status === 'library');
-    setHTML(q('#cd-review'), rev.length ? `<h4>Needs a look</h4>` + rev.map(reviewHtml).join('') : '');
+    setHTML(q('#cd-review'), rev.length ? `<h4>Waiting for you</h4>` + rev.map(reviewHtml).join('') : '');
     setHTML(q('#cd-lib'), lib.length ? lib.slice(0, 60).map(itemHtml).join('') : '');
     q('#cd-lib-h').hidden = !lib.length;
     setHTML(q('#cd-foot'), footHtml());
@@ -136,6 +138,7 @@ const CDS = (() => {
           <div id="cd-now-bar"></div><div id="cd-now-btns" class="pp-row"></div></div></div><div id="cd-review" class="pp-col"></div>
         <h4 id="cd-lib-h" hidden>Imported</h4><div class="cd-grid" id="cd-lib"></div><div class="cd-foot" id="cd-foot"></div></div>`;
       wire();
+      fetch('/api/panel/info').then((r) => r.json()).then((i) => { portal = i.portal || ''; render(); }).catch(() => {});
       built = true;
     }
     render();

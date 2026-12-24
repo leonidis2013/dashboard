@@ -94,8 +94,33 @@
   .cd-row .warn, .cd-now .warn { color: var(--warn); }
   .cd-edit { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 4px 0 12px; display: grid; gap: 14px; }
   .cd-edit .grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .cd-edit { grid-template-columns: minmax(0, 1fr); }
+  .cd-edit > *, .cd-edit label, .cd-edit input { min-width: 0; }
+  @media (max-width: 860px) {
+    .cd-edit { padding: 12px; }
+    .cd-edit .grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .cd-edit .grid label:nth-child(-n+2) { grid-column: 1 / -1; }
+    .cd-edit input { font-size: 16px; } /* smaller text makes iPhones zoom in */
+    .cd-edit .track input:last-child { grid-column: 2 / -1; }
+    .cd-edit div.track { grid-template-columns: 26px minmax(0, 1fr); }
+    .cd-edit.solo .track input:last-child { display: none; } /* same artist throughout: no need to repeat it */
+    .cd-row { flex-wrap: wrap; }
+    .cd-row .btn { min-height: 40px; min-width: 44px; }
+  }
   .cd-edit input { background: var(--panel); }
-  .cd-edit .track { display: grid; grid-template-columns: 26px 1fr 1fr; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .cd-edit .track { display: grid; grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; margin-bottom: 6px; }
+  .cd-shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  .cd-shots label { flex-direction: row; justify-content: center; align-items: center; min-height: 48px; color: var(--text); font-size: 15px; }
+  .cd-note { color: var(--muted); font-size: 14px; }
+  .cd-edit input.check { border-color: var(--warn); }
+  .cd-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--muted); }
+  .photo { position: fixed; inset: 0; z-index: 50; background: #05070a; display: flex; flex-direction: column; }
+  .photo-top { padding: 12px 16px; display: flex; gap: 12px; flex-wrap: wrap; } .photo-top span { color: var(--muted); }
+  .photo-box { flex: 1; min-height: 0; min-width: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  .photo-box canvas { touch-action: none; display: block; }
+  .photo-bar { display: flex; gap: 10px; justify-content: space-between; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .photo-bar .btn { min-height: 46px; flex: 1; }
+  #toast { z-index: 60; }
   .cd-pick { text-align: left; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
   .cd-pick.on { border-color: var(--accent); }
   .cd-pick small { color: var(--muted); display: block; }
@@ -216,12 +241,13 @@
       <div class="row" style="justify-content:space-between"><div id="cd-now" style="flex:1;min-width:220px"></div><div class="row" id="cd-btns"></div></div>
       <div id="cd-bar" class="cd-bar" hidden><i></i></div>
     </div>
-    <div class="card" id="cd-review-card" hidden><h2>Needs a look</h2><div id="cd-review"></div></div>
+    <div class="card" id="cd-review-card" hidden><h2>Waiting for you</h2><div id="cd-review"></div></div>
     <div class="grid">
       <div class="card">
         <h2>Import</h2>
         <label class="check"><input type="checkbox" data-k="cds.enabled"> CD import on this panel</label>
         <label class="check" style="margin-top:10px"><input type="checkbox" data-k="cds.auto_import"> Start by itself when a disc goes in</label>
+        <label class="check" style="margin-top:10px"><input type="checkbox" data-k="cds.confirm"> Let me check each album before it’s sent to the shared folder</label>
         <label class="check" style="margin-top:10px"><input type="checkbox" data-k="cds.eject"> Eject when finished</label>
         <label style="margin-top:12px">Prefer albums released in (country code) <input data-k="cds.country" maxlength="2" placeholder="US"></label>
         <p class="hint">Songs are saved as FLAC, with no loss of quality. Names and covers come from MusicBrainz and the Cover Art Archive.</p>
@@ -412,6 +438,7 @@
 
 <script src="/static/icons.js"></script>
 <script src="/static/admin/admin.js"></script>
+<script src="/static/admin/photo.js"></script>
 <script src="/static/admin/cds.js"></script>
 </body>
 </html>
