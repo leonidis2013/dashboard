@@ -633,13 +633,12 @@ class Importer:
             folder, title = entry["folder"], entry["meta"]["album"]
             todo = [MUSIC / folder / n for n in entry["files"].values()]
             todo += [c for c in (MUSIC / folder / "cover.jpg", MUSIC / folder / "cover.png") if c.exists()]
-        at = self.smb["address"].strip()
-        if smb.get("at") != at:  # a new shared folder: nothing of ours is there yet
-            smb.update(at=at, files=[])
-        ours = {f.casefold() for f in smb["files"]}  # files this app put there; safe to replace
         sent = []
         try:
             with smbcopy.Share(self.smb) as share:
+                if smb.get("at") != share.root:  # a new shared folder: nothing of ours is there yet
+                    smb.update(at=share.root, files=[])
+                ours = {f.casefold() for f in smb["files"]}  # files this app put there; safe to replace
                 for i, src in enumerate(todo, 1):
                     self.copying = {"album": title, "file": i, "files": len(todo)}
                     self.push()

@@ -226,11 +226,18 @@
       <div class="card">
         <h2>Shared folder (SMB)</h2>
         <label class="check"><input type="checkbox" data-k="smb.enabled"> Copy finished albums to a shared folder</label>
-        <label style="margin-top:12px">Folder <input data-k="smb.address" placeholder="\\nas\music\CDs" autocomplete="off" spellcheck="false"></label>
+        <div class="grid" style="margin-top:12px">
+          <label>Server IP address <input data-k="smb.server" placeholder="192.168.1.20" autocomplete="off" spellcheck="false"></label>
+          <label>Folder <input data-k="smb.folder" placeholder="music/CDs" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <p class="hint">The share’s name comes first, then any folders inside it. A server name works too.</p>
+        <label class="check" style="margin-top:12px"><input type="checkbox" data-k="smb.login"> Needs a username and password</label>
+        <p class="hint" id="smb-login-yes">Enter them under <b>Passwords</b>. <button class="btn small" data-goto="passwords">Open Passwords</button></p>
+        <p class="hint" id="smb-login-no">The panel signs in as a guest. The folder must let guests write to it.</p>
         <label class="check" style="margin-top:12px"><input type="checkbox" data-k="smb.keep_local"> Keep a copy on the panel too</label>
         <div class="row" style="margin-top:12px"><button class="btn" id="smb-test">Test</button><button class="btn" id="smb-retry">Try failed copies now</button><button class="btn" id="smb-all">Copy everything again</button></div>
         <p class="hint" id="smb-msg"></p>
-        <p class="hint">The username and password are under <b>Passwords</b>. If the server is off, albums wait here and copy when it’s back. Without a copy on the panel, albums can’t be renamed from here.</p>
+        <p class="hint">If the server is off, albums wait here and copy when it’s back. Without a copy on the panel, albums can’t be renamed from here.</p>
       </div>
     </div>
     <div class="card"><div class="row" style="justify-content:space-between"><h2>Imported <span id="cd-count" class="muted" style="font-weight:400"></span></h2><input id="cd-filter" placeholder="Find an album…"></div><div id="cd-lib"></div></div>
@@ -372,7 +379,8 @@
       </div>
       <div class="card">
         <h2>Shared folder for CDs</h2>
-        <div class="grid">
+        <p class="hint" id="smb-no-login" style="margin:0 0 10px">Not used: this folder is set to need no login (CDs tab).</p>
+        <div class="grid" id="smb-login">
           <label>Username <input data-k="smb.username" autocomplete="off"></label>
           <label>Password <input type="password" data-k="smb.password" autocomplete="new-password"></label>
         </div>

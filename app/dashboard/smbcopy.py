@@ -19,25 +19,44 @@ class Conflict(Exception):
     """A different file with the same name is already on the share."""
 
 
-def parse(address: str) -> tuple[str, str]:
-    r"""'\\nas\music\CDs' or 'smb://nas/music/CDs' -> ('nas', '\\\\nas\\music\\CDs')."""
-    s = re.sub(r"^smb:", "", address.strip(), flags=re.I).replace("/", "\\").strip("\\")
-    parts = [p for p in s.split("\\") if p]
-    if len(parts) < 2 or ".." in parts or "@" in parts[0]:
-        raise ValueError(r"Enter the folder as \\server\share\folder")
-    return parts[0], "\\\\" + "\\".join(parts)
+def parse(server: str, folder: str) -> tuple[str, str]:
+    r"""('192.168.1.20', 'music/CDs') -> ('192.168.1.20', '\\\\192.168.1.20\\music\\CDs')."""
+    host = re.sub(r"^smb:", "", server.strip(), flags=re.I).strip("\\/ ")
+    parts = [p.strip() for p in re.split(r"[\\/]+", folder) if p.strip()]
+    if not host or re.search(r"[\\/@\s:]", host):
+        raise ValueError("Enter just the server's IP address or name, such as 192.168.1.20")
+    if not parts or ".." in parts:
+        raise ValueError("Enter the shared folder, such as music/CDs (the share's name comes first)")
+    return host, "\\\\" + "\\".join([host, *parts])
 
 
 class Share:
     def __init__(self, cfg: dict) -> None:
-        self.server, self.root = parse(cfg.get("address") or "")
+        self.server, self.root = parse(cfg.get("server") or "", cfg.get("folder") or "")
+        self.guest = not cfg.get("login", True)
+        if self.guest:
+            # Open share. Guests have no key to sign with, so signing is off for these only.
+            # Some servers want an empty password, others only accept a made-up one.
+            self.logins = [{"username": "guest", "password": p, "auth_protocol": "ntlm", "require_signing": False}
+                           for p in ("", "guest")]
+            return
         user = (cfg.get("username") or "").strip()
         if not user:
-            raise ValueError("Enter the shared folder's username and password on the Passwords tab")
-        self.auth = {"username": user, "password": cfg.get("password") or ""}
+            raise ValueError("Enter the shared folder's username and password on the Passwords tab, "
+                             "or turn off \u201cNeeds a username and password\u201d")
+        self.logins = [{"username": user, "password": cfg.get("password") or ""}]
 
     def __enter__(self) -> "Share":
-        smbclient.register_session(self.server, connection_timeout=15, **self.auth)
+        for i, login in enumerate(self.logins, 1):
+            try:
+                smbclient.register_session(self.server, connection_timeout=15, **login)
+                return self
+            except Exception as e:
+                self.__exit__()
+                if i == len(self.logins) or not refused(e):
+                    if self.guest and refused(e):
+                        raise PermissionError("This server wants a username and password") from e
+                    raise
         return self
 
     def __exit__(self, *_exc) -> None:
@@ -99,12 +118,18 @@ def test(cfg: dict) -> dict:
         return {"ok": False, "error": friendly(e)}
 
 
+def refused(e: Exception) -> bool:
+    low = f"{type(e).__name__} {e}".lower()
+    return any(k in low for k in ("logon_failure", "logon failure", "logonfailure", "authenticat", "spnego",
+                                  "account_disabled", "account_restriction", "logon_type"))
+
+
 def friendly(e: Exception) -> str:
     s = str(e)
     low = s.lower()
-    if isinstance(e, ValueError):
+    if isinstance(e, ValueError) or s.startswith("This server wants"):
         return s
-    if "logon_failure" in low or "logon failure" in low or "authenticat" in low or "spnego" in low:
+    if refused(e):
         return "The username or password was refused"
     if "bad_network_name" in low:
         return "There's no share with that name on the server"

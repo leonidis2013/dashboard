@@ -58,7 +58,8 @@ DEFAULTS: dict = {
              "username": "", "password": "", "discovery_prefix": "homeassistant"},
     # CD import: rip discs in a USB CD drive, and copy finished albums to a shared folder.
     "cds": {"enabled": True, "auto_import": True, "eject": True, "country": "US"},
-    "smb": {"enabled": False, "address": "", "username": "", "password": "", "keep_local": True},
+    "smb": {"enabled": False, "server": "", "folder": "", "login": True,
+            "username": "", "password": "", "keep_local": True},
     "updates": {"repo": "leonidis2013/dashboard", "branch": "main"},
 }
 
@@ -89,6 +90,11 @@ class Config:
 
     def _migrate(self) -> None:
         """v1.6: printer / Home Assistant addresses now live only on their app."""
+        # v1.13.1: the shared folder's address is now two settings, server and folder.
+        old_smb = str(self.data["smb"].pop("address", "") or "").replace("/", "\\")
+        parts = [p for p in old_smb.split("\\") if p and p.lower() != "smb:"]
+        if parts and not self.data["smb"]["server"]:
+            self.data["smb"].update(server=parts[0], folder="\\".join(parts[1:]))
         apps = self.data["apps"]
         old_mr = self.data["moonraker"].pop("url", None)
         self.data["moonraker"].pop("enabled", None)

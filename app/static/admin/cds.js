@@ -160,6 +160,14 @@ const CDS = (() => {
   });
   $('cd-filter').addEventListener('input', () => { rev = -1; render(); });
 
+  // Only ask for a login when the shared folder needs one.
+  function showLogin() {
+    const on = cfg?.smb.login !== false;
+    $('smb-login-yes').hidden = $('smb-login').hidden = !on;
+    $('smb-login-no').hidden = $('smb-no-login').hidden = on;
+  }
+  document.querySelector('[data-k="smb.login"]').addEventListener('input', showLogin);
+
   $('smb-test').onclick = async () => {
     if (dirty) { $('smb-msg').textContent = 'Save first, then test.'; return; }
     $('smb-msg').textContent = 'Testing…';
@@ -177,6 +185,6 @@ const CDS = (() => {
     timer = setTimeout(refresh, 2000);
   }
   $('tabs').addEventListener('click', (e) => { if (e.target.closest('button')?.dataset.tab === 'cds') refresh(); });
-  return { refresh };
+  return { refresh, showLogin };
 })();
 window.CDS = CDS;

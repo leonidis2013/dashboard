@@ -93,6 +93,7 @@ function render() {
   renderTiles();
   renderSources();
   renderPageSelects();
+  if (window.CDS) CDS.showLogin();
   setDirty(false);
 }
 

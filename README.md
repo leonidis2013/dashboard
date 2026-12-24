@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.13.0**
+**Version 1.13.1**
 
 ## What you get
 
@@ -115,7 +115,7 @@ Plug a USB CD drive into the Pi and open **CDs** on the rail. Put a disc in and 
 5. copies the album to your shared folder
 
 - **Needs a look.** Discs that aren't recognized, match more than one album, or have unreadable tracks wait there. The rip is kept, so you can go on with other discs. Tap the right album on the panel, or use the portal's **CDs** tab to search by name or barcode, type names or choose a cover picture.
-- **Shared folder (SMB).** In the portal's **CDs** tab, enter the folder as `\\server\share\folder`. Its login goes on the **Passwords** tab. Save, then press **Test**. If the server is off, albums wait and copy when it's back. Files that were already in the folder are never replaced without asking.
+- **Shared folder (SMB).** In the portal's **CDs** tab, enter the server's IP address and the folder. The folder starts with the share's name, such as `music/CDs`. If it's password protected, its login goes on the **Passwords** tab; if not, turn off *Needs a username and password* and make sure guests can write to the folder. Save, then press **Test**. If the server is off, albums wait and copy when it's back. Files that were already in the folder are never replaced without asking.
 - **Space.** An album is about 300-400 MB. Turn off *Keep a copy on the panel too* to free the space once an album has been copied.
 - **Backup.** The portal's backup file holds settings only, not music.
 - **Drive power.** Slim USB drives draw a lot when they spin up. Use the official 27 W supply, or a powered USB hub. Keep the drive off the printer's table: vibration causes read errors.
