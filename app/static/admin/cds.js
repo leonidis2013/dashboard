@@ -144,6 +144,9 @@ const CDS = (() => {
   function closeEditor() { document.getElementById('cd-editor')?.remove(); edit = null; }
 
   // ------------------------------------------------------------ several discs, one story
+  // Names that say nothing (same rule as in cds.py), so they can be numbered.
+  const PLACEHOLDER = /^(?:(?:(?:cd|dis[ck])\s*\d+\W*)?(?:audio\s*)?(?:track|title)\W*\d+|\W*(?:untitled|unknown|no title)(?:\s+track)?\W*\d*|\d{1,3})$/i;
+  const ownName = (e, t) => !PLACEHOLDER.test(t.title) && !(e.word && t.title.startsWith(e.word + ' ') && /^\d+$/.test(t.title.slice(e.word.length + 1)));
   let grp = null; // { ids: [in order], artist, album, year, word, typed }
 
   function drawGroup() {
@@ -158,6 +161,8 @@ const CDS = (() => {
       const named = picked.find((e) => !/^Unknown/.test(e.meta.album)) || picked[0];
       const bare = named.meta.album.replace(/[\s,:(\[-]*\b(disc|disk|cd|part|volume|vol\.?)\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten)[)\]]?\s*$/i, '');
       Object.assign(grp, { album: /^Unknown/.test(bare) ? '' : bare || named.meta.album, artist: /^Unknown/.test(named.meta.artist) ? '' : named.meta.artist, year: named.meta.year });
+      const used = picked.find((e) => e.word);
+      if (used && !grp.wordTyped) grp.word = used.word;
     }
     // Chosen discs first, in their order; then the rest, oldest import first.
     const rest = usable.filter((e) => !grp.ids.includes(e.id)).sort((a, b) => a.added - b.added);
@@ -165,23 +170,30 @@ const CDS = (() => {
       <div class="t"><b>${esc(e.meta.album)}</b>${e.meta.discs > 1 ? ` <span class="muted">disc ${e.meta.disc} of ${e.meta.discs}</span>` : ''}<div>${esc(e.meta.artist)} · ${e.count} tracks · ${esc(e.meta.tracks[0].title)}…${e.status === 'review' ? ' · waiting' : ''}</div></div>
       ${i >= 0 ? `<button class="btn small" data-gm="-1" ${i ? '' : 'disabled'} aria-label="Earlier">↑</button><button class="btn small" data-gm="1" ${i < picked.length - 1 ? '' : 'disabled'} aria-label="Later">↓</button>` : ''}</div>`;
     const f = (k, label, extra = '') => `<label>${label} <input data-gf="${k}" value="${esc(grp[k])}" ${extra}></label>`;
+    const own = picked.flatMap((e) => e.meta.tracks.filter((t) => ownName(e, t)).map((t) => t.title));
+    const total = picked.reduce((n, e) => n + e.meta.tracks.length, 0);
     const scroll = box.querySelector('.cd-group-list')?.scrollTop || 0;
     box.innerHTML = `<p class="hint">Tap the discs in playing order. The arrows change the order.</p>
       <div class="cd-group-list">${picked.map(line).join('')}${rest.map((e) => line(e, -1)).join('') || (picked.length ? '' : '<p class="muted">Import the discs first.</p>')}</div>
       <div class="cd-edit"><div class="grid">${f('album', 'Name of the story or album')}${f('artist', 'Author or artist')}${f('year', 'Year', 'inputmode="numeric" maxlength="4"')}
         ${f('word', 'Name unnamed tracks', 'placeholder="leave as they are"')}</div>
-      <p class="hint" style="margin:0">Tracks still called “Track 1”, “Track 2”… become “${esc(grp.word || 'Part')} 1”, “${esc(grp.word || 'Part')} 2”… straight through all the discs. Names you gave stay. All discs get the first cover found.</p>
+      ${own.length ? `<label class="check"><input type="checkbox" id="cd-group-all" ${grp.all ? 'checked' : ''}> Number every track, and drop the ${own.length} name${own.length > 1 ? 's' : ''} some already have</label>` : ''}
+      <p class="hint" style="margin:0">${!total ? 'Unnamed tracks are numbered straight through all the discs.'
+        : !own.length || grp.all ? `All ${total} tracks become “<span data-w>${esc(grp.word || 'Part')}</span> 1” to “<span data-w>${esc(grp.word || 'Part')}</span> ${total}”, straight through all the discs.`
+          : own.length === total ? `All ${total} tracks have a name of their own and keep it, such as “${esc(own[0])}”. Tick the box to number them instead.`
+            : `${own.length} of ${total} tracks have a name of their own and keep it, such as “${esc(own[0])}”. The other ${total - own.length} are numbered.`} All discs get the first cover found.</p>
       <div class="row"><button class="btn primary" id="cd-group-save" ${picked.length > 1 ? '' : 'disabled'}>${picked.length > 1 ? `Group ${picked.length} discs` : 'Pick at least two'}${picked.length > 1 && st.smb?.enabled ? ' and send' : ''}</button></div></div>`;
     box.querySelector('.cd-group-list').scrollTop = scroll;
   }
 
-  $('cd-group-btn').onclick = () => { grp = grp ? null : { ids: [], artist: '', album: '', year: '', word: 'Part', typed: false }; drawGroup(); };
-  $('cd-group').addEventListener('input', (ev) => { const k = ev.target.dataset.gf; if (k) { grp[k] = ev.target.value; if (k !== 'word') grp.typed = true; } });
+  $('cd-group-btn').onclick = () => { grp = grp ? null : { ids: [], artist: '', album: '', year: '', word: 'Part', all: false, typed: false }; drawGroup(); };
+  $('cd-group').addEventListener('input', (ev) => { const k = ev.target.dataset.gf; if (k) { grp[k] = ev.target.value; if (k !== 'word') { grp.typed = true; return; } grp.wordTyped = true; $('cd-group').querySelectorAll('[data-w]').forEach((s) => (s.textContent = grp.word || 'Part')); } });
+  $('cd-group').addEventListener('change', (ev) => { if (ev.target.id === 'cd-group-all') { grp.all = ev.target.checked; drawGroup(); } });
   $('cd-group').addEventListener('click', async (ev) => {
     if (ev.target.closest('#cd-group-save')) {
       if (edit && grp.ids.includes(edit.id)) closeEditor();
       ev.target.disabled = true;
-      const r = await act('group', { ids: grp.ids, artist: grp.artist, album: grp.album, year: grp.year, word: grp.word }, 'Grouped');
+      const r = await act('group', { ids: grp.ids, artist: grp.artist, album: grp.album, year: grp.year, word: grp.all ? grp.word.trim() || 'Part' : grp.word, all: grp.all }, 'Grouped');
       if (r) grp = null;
       drawGroup();
       return;
@@ -191,7 +203,12 @@ const CDS = (() => {
     const i = grp.ids.indexOf(id);
     if (move) { const j = i + +move; if (j >= 0 && j < grp.ids.length) [grp.ids[i], grp.ids[j]] = [grp.ids[j], grp.ids[i]]; }
     else if (i >= 0) grp.ids.splice(i, 1);
-    else grp.ids.push(id);
+    else {
+      // Tapping one disc of a finished group brings in the rest of it, in order.
+      const e = entries.find((x) => x.id === id);
+      const mates = e.meta.discs > 1 && e.folder ? entries.filter((x) => x.local && x.folder === e.folder && !grp.ids.includes(x.id)).sort((a, b) => a.meta.disc - b.meta.disc) : [e];
+      grp.ids.push(...mates.map((x) => x.id));
+    }
     drawGroup();
   });
 

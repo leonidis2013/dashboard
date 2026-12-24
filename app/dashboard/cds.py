@@ -70,6 +70,8 @@ def blank_meta(count: int) -> dict:
             "tracks": [{"title": f"Track {i}", "artist": "Unknown Artist"} for i in range(1, count + 1)]}
 
 
+# Names that say nothing: "Track 03", "CD 2, Track 5", "Untitled", "07". Same rule as in admin/cds.js.
+PLACEHOLDER = re.compile(r"(?:(?:cd|dis[ck])\s*\d+\W*)?(?:audio\s*)?(?:track|title)\W*\d+|\W*(?:untitled|unknown|no title)(?:\s+track)?\W*\d*|\d{1,3}", re.I)
 COUNT = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
 ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"]
 SERIES = re.compile(r"^(.*?\S.*?)(\d{1,2})(\W*)$")
@@ -612,12 +614,12 @@ class Importer:
                 old = e["meta"]
                 artist = str(body.get("artist") or "")
                 # Names an earlier grouping made up are renumbered too; names people gave are not.
-                made_up = re.escape(e.get("word") or "Track")
+                made_up = re.compile(re.escape(e.get("word") or "Track") + r" \d+")
                 tracks = []
                 for t in old["tracks"]:
                     running += 1
-                    unnamed = re.fullmatch(rf"(Track|{made_up}) \d+", t["title"])
-                    tracks.append({"title": f"{word} {running}" if word and unnamed else t["title"],
+                    unnamed = PLACEHOLDER.fullmatch(t["title"]) or made_up.fullmatch(t["title"])
+                    tracks.append({"title": f"{word} {running}" if word and (body.get("all") or unnamed) else t["title"],
                                    "artist": artist if t["artist"] == old["artist"] else t["artist"]})
                 m = clean_meta({**old, "artist": artist, "album": body.get("album"), "year": body.get("year"),
                                 "disc": n, "discs": len(discs), "tracks": tracks}, len(e["seconds"]))
