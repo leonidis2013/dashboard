@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.14.0**
+**Version 1.15.0**
 
 ## What you get
 
@@ -110,7 +110,7 @@ To switch the panel to a page, select an option on the *Page* entity, or publish
 Plug a USB CD drive into the Pi and open **CDs** on the rail. Put a disc in and the panel:
 
 1. looks up the artist, album, track names and cover (MusicBrainz and the Cover Art Archive)
-2. saves the songs as FLAC, re-reading scratched spots and telling you about any it couldn't fix
+2. reads every track twice and compares the two, with a third read if they differ, then saves it as FLAC (16-bit / 44.1 kHz, exactly what's on the CD)
 3. files them as `Artist/Album (Year)/01 - Title.flac` with `cover.jpg`, and tags every file
 4. ejects the disc and says it's ready for the next one
 5. copies the album to your shared folder
@@ -118,6 +118,9 @@ Plug a USB CD drive into the Pi and open **CDs** on the rail. Put a disc in and 
 - **Check before sending.** Every finished album waits under *Waiting for you*, where you can edit anything before it's filed and copied to the shared folder. Meanwhile, keep feeding in discs. To let recognized albums go straight through, turn off *Let me check each album before it's sent* in the portal's **CDs** tab.
 - **Needs fixing.** Discs that aren't recognized, match more than one album, or have unreadable tracks always wait there. The rip is kept, so you can go on with other discs. Tap the right album on the panel, or use the portal's **CDs** tab to search by name or barcode, type names or choose a cover picture.
 - **Photos from your phone.** Scan the QR code shown next to a disc that needs a look (or the one in Settings), then use *Photo of the cover* and *Scan the back of the case*. Drag the dots to the corners and the picture is straightened. The track list is read on the panel itself, nothing is sent out, and titles it isn't sure of are outlined for you to check. A second photo from another angle fills in what glare hid.
+- **Quality.** Scratched spots are read again until they come out right, and any that can't be fixed are listed. Turn off *Read every track twice and compare* to import in about half the time.
+- **Sets.** Discs of a multi-disc album go in one folder as `1-01 - Title.flac`, `2-01 - Title.flac`, tagged with their disc number. The panel says which discs are still missing. For a set that isn't recognized, fill in *Disc* and *Discs in set* yourself, with the same artist, album and year on each disc.
+- **Speeds.** The CDs page shows reading and copying speed, time left and errors fixed. Each album keeps its numbers in the portal.
 - **Shared folder (SMB).** In the portal's **CDs** tab, enter the server's IP address and the folder. The folder starts with the share's name, such as `music/CDs`. If it's password protected, its login goes on the **Passwords** tab; if not, turn off *Needs a username and password* and make sure guests can write to the folder. Save, then press **Test**. If the server is off, albums wait and copy when it's back. Files that were already in the folder are never replaced without asking.
 - **Space.** An album is about 300-400 MB. Turn off *Keep a copy on the panel too* to free the space once an album has been copied.
 - **Backup.** The portal's backup file holds settings only, not music.

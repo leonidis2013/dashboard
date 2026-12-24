@@ -73,7 +73,7 @@ class Share:
         p = self._path(rel)
         return smbclient.stat(p).st_size if smbpath.exists(p) else None
 
-    def put(self, src: Path, rel: str, replace: bool) -> None:
+    def put(self, src: Path, rel: str, replace: bool, sent=lambda n: None) -> None:
         """Copy one file under a temporary name, check its size, then give it its real name."""
         size = src.stat().st_size
         dst = self._path(rel)
@@ -85,6 +85,7 @@ class Share:
         with src.open("rb") as i, smbclient.open_file(tmp, mode="wb") as o:
             while chunk := i.read(CHUNK):
                 o.write(chunk)
+                sent(len(chunk))
         if smbclient.stat(tmp).st_size != size:
             raise OSError(f"{rel} didn't arrive complete")
         smbclient.replace(tmp, dst)

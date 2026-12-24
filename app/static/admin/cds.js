@@ -34,6 +34,15 @@ const CDS = (() => {
     }[d.state] || `Ready. Insert a CD. <span class="muted">${esc(st.drive.model || '')}</span>`;
   }
 
+  const size = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(2)} GB` : `${Math.round(mb)} MB`);
+  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  function statText(e) {
+    const t = e.stats, c = e.smb.stats, out = [];
+    if (t) out.push(`imported in ${clock(t.seconds)} at ${t.speed}×`, size(t.size_mb), t.checked == null ? 'read once' : `${t.checked} of ${t.tracks} tracks matched on a second read`, t.fixes && `${t.fixes} read errors fixed`);
+    if (c) out.push(`copied at ${c.mbps} MB/s`);
+    return out.filter(Boolean).join(' · ');
+  }
+
   function row(e) {
     const s = st.smb || {};
     const copy = !s.enabled ? '' : { done: 'on the shared folder', pending: 'waiting to copy', error: `<span class="warn">not copied: ${esc(e.smb.error)}</span>`,
@@ -41,7 +50,7 @@ const CDS = (() => {
     const bad = badText(e);
     const parts = [esc(e.meta.artist), e.meta.year, `${e.count} tracks`, e.status === 'review' ? `<span class="${e.check ? '' : 'warn'}">${esc(e.reason)}</span>` : copy,
       bad && `<span class="warn">${esc(bad)}</span>`].filter(Boolean).join(' · ');
-    return `<div class="cd-row" data-id="${e.id}">${cover(e)}<div class="t"><b>${esc(e.meta.album)}</b>${e.meta.discs > 1 ? ` <span class="muted">disc ${e.meta.disc}</span>` : ''}<div>${parts}</div></div>
+    return `<div class="cd-row" data-id="${e.id}">${cover(e)}<div class="t"><b>${esc(e.meta.album)}</b>${e.meta.discs > 1 ? ` <span class="muted">disc ${e.meta.disc} of ${e.meta.discs}</span>` : ''}<div>${parts}</div>${e.stats ? `<div>${esc(statText(e))}</div>` : ''}</div>
       ${e.smb.state === 'conflict' ? '<button class="btn small" data-a="replace">Replace it</button>' : ''}
       ${e.check ? `<button class="btn small primary" data-a="send">${s.enabled ? 'Send' : 'Save'}</button>` : ''}
       ${e.local ? `<button class="btn small ${e.status === 'review' && !e.check ? 'primary' : ''}" data-a="edit">${e.status === 'review' && !e.check ? 'Fix' : 'Edit'}</button>` : ''}
@@ -60,8 +69,10 @@ const CDS = (() => {
     $('cd-bar').hidden = !busy;
     $('cd-bar').firstElementChild.style.width = (d.percent || 0) + '%';
 
+    $('cd-speed').textContent = busy && d.speed != null ? `${d.speed}× · ${d.mbps} MB/s · ${size(d.read_mb)} read · ${clock(d.elapsed)} elapsed${d.eta != null ? ` · ${clock(d.eta)} left` : ''} · ${d.fixes} read errors fixed` : '';
+
     const s = st.smb || {};
-    $('smb-msg').innerHTML = !s.enabled ? '' : s.copying ? `Copying “${esc(s.copying.album)}”, file ${s.copying.file} of ${s.copying.files}`
+    $('smb-msg').innerHTML = !s.enabled ? (s.ready ? '<b style="color:var(--warn)">Copying is turned off.</b>' : '') : s.copying ? `Copying “${esc(s.copying.album)}”, file ${s.copying.file} of ${s.copying.files}${s.copying.mbps != null ? ` · ${s.copying.mbps} MB/s · ${size(s.copying.mb)} of ${size(s.copying.total_mb)}` : ''}`
       : s.failed ? `<b style="color:var(--warn)">${esc(s.error)}</b>` : s.waiting ? `${s.waiting} waiting to copy` : st.albums ? 'Everything is copied ✓' : '';
     if (rev === st.rev) return;
     rev = st.rev;
@@ -76,7 +87,7 @@ const CDS = (() => {
     $('cd-review-card').hidden = !review.length;
     $('cd-review').innerHTML = review.map(row).join('');
     $('cd-lib').innerHTML = lib.map(row).join('') || `<p class="muted">${find ? 'No match' : 'Nothing imported yet'}</p>`;
-    $('cd-count').textContent = `${st.albums} albums · ${((st.free_mb || 0) / 1000).toFixed(1)} GB free on the panel`;
+    $('cd-count').textContent = `${st.albums} discs · ${((st.free_mb || 0) / 1000).toFixed(1)} GB free on the panel`;
     if (edit) {
       const slot = document.querySelector(`[data-slot="${edit.id}"]`);
       if (slot && panel) { slot.appendChild(panel); if (focus) { focus.focus(); try { focus.setSelectionRange(pos, pos); } catch { /* not a text field */ } } }
@@ -235,6 +246,11 @@ const CDS = (() => {
     el.hidden = !text; el.className = 'result ' + kind; el.textContent = text;
   }
   document.querySelectorAll('[data-k^="smb."]').forEach((el) => el.addEventListener('input', () => result('')));
+  // Typing a folder in means you want it used.
+  document.querySelectorAll('[data-k="smb.server"], [data-k="smb.folder"]').forEach((el) => el.addEventListener('input', () => {
+    if (cfg.smb.enabled || !cfg.smb.server || !cfg.smb.folder) return;
+    cfg.smb.enabled = document.querySelector('[data-k="smb.enabled"]').checked = true;
+  }));
   $('smb-test').onclick = async () => {
     if (dirty) { result('Save your changes first, then test.'); return; }
     result('Testing…');

@@ -97,11 +97,15 @@ def _fits(m: dict, seconds: list[int], slack: int) -> bool:
         t["seconds"] is not None and abs(t["seconds"] - s) <= slack for t, s in zip(m["tracks"], seconds))
 
 
-def lookup(discid: str, toc_query: str, seconds: list[int], country: str = "US") -> dict:
+def lookup(discid: str, toc_query: str, seconds: list[int], country: str = "US",
+           started: dict[str, set[int]] | None = None) -> dict:
     """Identify a disc.
 
     Returns {"sure": bool, "candidates": [meta, ...]}, best guess first. "sure" means it can
     be filed without asking: everything that matches is the same album.
+
+    started = multi-disc sets already begun, {release id: discs imported}. A disc that fits
+    one of them goes there, so a set never ends up split over two editions.
     """
     data = _mb(f"discid/{discid}", toc=toc_query, inc="artist-credits+recordings+release-groups",
                cdstubs="no") or {}
@@ -121,6 +125,10 @@ def lookup(discid: str, toc_query: str, seconds: list[int], country: str = "US")
                 close.append(m)
     found = sorted(exact, key=lambda m: _rank(m, country)) or sorted(
         close, key=lambda m: (not _fits(m, seconds, 2), *_rank(m, country)))
+    # A set that is already started and still lacks this disc wins.
+    mates = [m for m in found if m["discs"] > 1 and m["disc"] not in (started or {}).get(m["mbid"], {m["disc"]})]
+    if mates and (exact or _fits(mates[0], seconds, 2)):
+        return {"sure": True, "candidates": (mates + [m for m in found if m not in mates])[:12]}
     # Same track lengths but no exact ID: only trust it when there are enough tracks to be sure.
     sure = bool(exact) or (len(seconds) >= 6 and bool(found) and all(_fits(m, seconds, 2) for m in found))
     albums = {(_norm(m["artist"]), _norm(m["album"]), m["disc"]) for m in found}

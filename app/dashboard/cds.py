@@ -32,7 +32,7 @@ log = logging.getLogger("dashboard.cds")
 MUSIC = Path(os.environ.get("DASHBOARD_MUSIC", "/music"))
 HOME = MUSIC / ".dashboard"
 INDEX, WORK, COVERS = HOME / "index.json", HOME / "work", HOME / "covers"
-NEED_FREE = 1_500_000_000  # room for one disc: the raw track being read plus the finished album
+NEED_FREE = 3_000_000_000  # room for one disc: up to three raw reads of a track plus the finished album
 
 
 class Problem(Exception):
@@ -108,7 +108,7 @@ def _run(argv: list[str]) -> None:
 
 
 def encode(wav: Path, out: Path) -> None:
-    _run(["flac", "--silent", "--verify", "-5", "-f", "-o", str(out), str(wav)])
+    _run(["flac", "--silent", "--verify", "-8", "-f", "-o", str(out), str(wav)])
     wav.unlink()
 
 
@@ -124,6 +124,31 @@ def write_tags(path: Path, meta: dict, pos: int, discid: str, cover: Path | None
     _run(["metaflac", "--remove", "--block-type=PICTURE", str(path)])
     if cover:
         _run(["metaflac", f"--import-picture-from={cover}", str(path)])
+
+
+class Meter:
+    """Speed over the last few seconds, for the numbers on screen."""
+
+    def __init__(self) -> None:
+        self.t0 = time.monotonic()
+        self.total = 0.0
+        self.points: list[tuple[float, float]] = [(self.t0, 0.0)]
+
+    def add(self, amount: float) -> None:
+        self.total += amount
+        now = time.monotonic()
+        self.points.append((now, self.total))
+        while len(self.points) > 2 and now - self.points[1][0] > 6:
+            self.points.pop(0)
+
+    @property
+    def rate(self) -> float:
+        (t1, a), (t2, b) = self.points[0], self.points[-1]
+        return (b - a) / (t2 - t1) if t2 - t1 > 0.2 else 0.0
+
+    @property
+    def elapsed(self) -> float:
+        return time.monotonic() - self.t0
 
 
 # The importer -------------------------------------------------------------
@@ -202,8 +227,17 @@ class Importer:
                 free = None
             return {"drive": self.drive, "disc": self.disc, "rev": self.rev,
                     "review": len(self.entries) - len(lib), "albums": len(lib), "free_mb": free and free // 10**6,
-                    "smb": {"enabled": bool(self.smb["enabled"]), "waiting": len(waiting), "failed": len(failed),
+                    "last": self.last_stats(lib),
+                    "smb": {"enabled": bool(self.smb["enabled"]), "ready": bool(self.smb["server"] and self.smb["folder"]),
+                            "waiting": len(waiting), "failed": len(failed),
                             "copying": self.copying, "error": failed[0]["smb"].get("error", "") if failed else ""}}
+
+    @staticmethod
+    def last_stats(lib: list[dict]) -> dict:
+        imported = max((e for e in lib if e.get("stats")), key=lambda e: e["added"], default=None)
+        copied = max((e for e in lib if e["smb"].get("stats")), key=lambda e: e["smb"].get("copied", 0), default=None)
+        return {"import": imported and {"album": imported["meta"]["album"], **imported["stats"]},
+                "copy": copied and {"album": copied["meta"]["album"], **copied["smb"]["stats"]}}
 
     def push(self) -> None:
         loop = loop_ref.get("main")
@@ -308,7 +342,11 @@ class Importer:
         namer = threading.Thread(target=identify, daemon=True)
         namer.start()
         total = sum(map(toc.sectors, toc.audio)) or 1
-        done, t0, shown = 0, time.monotonic(), [0.0]
+        verify = bool(self.cfg["verify"])
+        meter, shown = Meter(), [0.0]
+        planned = total * (2 if verify else 1)  # sectors to read
+        settled = 0          # sectors of finished tracks, counting both reads
+        fixes = checked = 0
         bad: dict[str, str] = {}
         files: dict[str, str] = {}
         encoders = ThreadPoolExecutor(1)
@@ -316,30 +354,64 @@ class Importer:
         try:
             for pos, n in enumerate(toc.audio, 1):
                 sectors = toc.sectors(n)
-                wav = work / f"{pos:02d}.wav"
 
-                def progress(part: float, pos=pos, sectors=sectors, before=done) -> None:
-                    now = time.monotonic()
-                    if now - shown[0] < 1:
-                        return
-                    shown[0] = now
-                    frac = (before + part * sectors) / total
-                    self.patch_disc(track=pos, percent=round(frac * 100),
-                                    eta=round((now - t0) / frac - (now - t0)) if frac > 0.02 else None,
-                                    skips=len(bad))
+                def read(go: int, pos=pos, n=n, sectors=sectors, settled=settled) -> tuple[dict, Path]:
+                    """Read the track; go = 1 first read, 2 checking, 3 deciding vote."""
+                    wav = work / f"{pos:02d}-{go}.wav"
+                    seen = [0.0]
 
-                r = cddrive.rip_track(dev, n, sectors, wav, self.cancel, progress)
+                    def progress(part: float) -> None:
+                        meter.add((part - seen[0]) * sectors)
+                        seen[0] = part
+                        now = time.monotonic()
+                        if now - shown[0] < 1:
+                            return
+                        shown[0] = now
+                        at = min(planned, settled + (min(go, 2) - 1 + part) * sectors) if go < 3 else settled + 2 * sectors
+                        rate = meter.total / meter.elapsed if meter.elapsed > 3 else 0
+                        self.patch_disc(track=pos, go=go, percent=round(at / planned * 100),
+                                        eta=round((planned - at) / rate) if rate else None,
+                                        elapsed=round(meter.elapsed), speed=round(meter.rate / cddrive.SECTORS_PER_SEC, 1),
+                                        mbps=round(meter.rate * cddrive.SECTOR / 1e6, 2),
+                                        read_mb=round(meter.total * cddrive.SECTOR / 1e6),
+                                        fixes=fixes, checked=checked, skips=len(bad))
+
+                    return cddrive.rip_track(dev, n, sectors, wav, self.cancel, progress), wav
+
+                r, wav = read(1)
+                fixes += r["fixes"]
+                if r["ok"] and verify:
+                    # Read it again and compare: a hidden misread rarely happens the same way twice.
+                    r2, wav2 = read(2)
+                    fixes += r2["fixes"]
+                    if r2["ok"] and cddrive.same_audio(wav, wav2):
+                        checked += 1
+                        if r2["skips"] < r["skips"]:
+                            r, wav = r2, wav2
+                    else:
+                        r3, wav3 = read(3)
+                        fixes += r3["fixes"]
+                        if r3["ok"] and cddrive.same_audio(wav, wav3):
+                            checked += 1
+                        elif r3["ok"] and r2["ok"] and cddrive.same_audio(wav2, wav3):
+                            checked += 1
+                            r, wav = r2, wav2
+                        else:
+                            r = {**r, "skips": 1}  # no two reads agree
                 if r["ok"]:
                     if r["skips"]:
                         bad[str(pos)] = "may have a click or gap (scratched)"
                     files[str(pos)] = f"{pos:02d}.flac"
                     jobs[pos] = encoders.submit(encode, wav, work / f"{pos:02d}.flac")
                 else:
-                    wav.unlink(missing_ok=True)
                     bad[str(pos)] = f"missing: {r['error']}"
-                done += sectors
+                for spare in work.glob(f"{pos:02d}-*.wav"):
+                    if not r["ok"] or spare != wav:
+                        spare.unlink()
+                settled += sectors * (2 if verify else 1)
             self.patch_disc(state="finishing", percent=100, eta=0)
-            for pos, job in jobs.items():
+            spent = meter.elapsed
+            for job in jobs.values():
                 job.result()
             namer.join(180)
         except cddrive.Cancelled:
@@ -362,21 +434,42 @@ class Importer:
             self.set_disc(state="error", message="None of the tracks could be read: " + next(iter(bad.values())), **info)
             self.alert("Couldn't read that CD", "Clean the disc and try again.", "error")
             return
-        self.finish(dev, toc, eid, seconds, found, files, bad, info)
+        stats = {"seconds": round(spent), "speed": round(meter.total / max(1, spent) / cddrive.SECTORS_PER_SEC, 1),
+                 "read_mb": round(meter.total * cddrive.SECTOR / 1e6),
+                 "size_mb": round(sum((work / f).stat().st_size for f in files.values()) / 1e6, 1),
+                 "fixes": fixes, "checked": checked if verify else None, "tracks": len(files)}
+        self.finish(dev, toc, eid, seconds, found, files, bad, info, stats)
 
     @staticmethod
     def drop_work(encoders: ThreadPoolExecutor, work: Path) -> None:
         encoders.shutdown(wait=True, cancel_futures=True)
         shutil.rmtree(work, ignore_errors=True)
 
+    def discs_left(self, meta: dict) -> list[int]:
+        """Which discs of this set haven't been imported yet."""
+        with self.lock:
+            have = {e["meta"]["disc"] for e in self.entries if (e["status"] == "library" or e.get("check")) and
+                    (e["meta"]["mbid"] == meta["mbid"] if meta["mbid"] else folder_name(e["meta"]) == folder_name(meta))}
+        return [d for d in range(1, meta["discs"] + 1) if d not in have]
+
+    def sets_started(self) -> dict[str, set[int]]:
+        out: dict[str, set[int]] = {}
+        with self.lock:
+            for e in self.entries:
+                m = e["meta"]
+                if (e["status"] == "library" or e.get("check")) and m["mbid"] and m["discs"] > 1:
+                    out.setdefault(m["mbid"], set()).add(m["disc"])
+        return out
+
     def identify(self, found: dict, discid: str, toc_query: str, seconds: list[int]) -> None:
         try:
-            found.update(cdmeta.lookup(discid, toc_query, seconds, self.cfg["country"]), error="")
+            found.update(cdmeta.lookup(discid, toc_query, seconds, self.cfg["country"],
+                                       self.sets_started()), error="")
         except Exception as e:
             log.warning("CD lookup: %s", e)
             found["error"] = "Couldn't reach MusicBrainz to look up the name"
 
-    def finish(self, dev, toc, eid, seconds, found, files, bad, info) -> None:
+    def finish(self, dev, toc, eid, seconds, found, files, bad, info, stats) -> None:
         missing = [p for p, why in bad.items() if why.startswith("missing")]
         cands = found["candidates"]
         if found["error"]:
@@ -396,6 +489,7 @@ class Importer:
         entry = {"id": eid, "check": check, "status": "review", "reason": reason, "discid": toc.discid, "toc": toc.query,
                  "seconds": seconds, "meta": cands[0] if cands else blank_meta(len(seconds)), "candidates": cands,
                  "bad": bad, "files": files, "folder": "", "cover": "", "local": True, "added": int(time.time()),
+                 "stats": stats,
                  "smb": {"state": "pending", "files": []}}
         with self.lock:
             self.entries.append(entry)
@@ -411,9 +505,12 @@ class Importer:
                     entry["reason"] = reason = f"Couldn't file it: {e}"
                     self.save()
         self.set_disc(state="review" if reason else "done", artist=m["artist"], album=m["album"],
-                      cover=eid if entry["cover"] else "", message=reason, bad=len(bad), **info)
+                      cover=eid if entry["cover"] else "", message=reason, bad=len(bad), stats=stats, **info)
         ejected = self.cfg["eject"] and cddrive.eject(dev)
         nxt = " Ready for the next disc." if ejected else ""
+        left = [] if reason and not check else self.discs_left(m)
+        if left:
+            nxt = f" Disc {m['disc']} of {m['discs']} is in; next, disc {left[0]}."
         if reason:
             self.alert(m["album"] if check else "CD needs a name" if not missing else "CD needs a look", f"{reason}.{nxt}", "info" if check else "warn", 20)
         else:
@@ -617,6 +714,14 @@ class Importer:
             self.save()
         self.wake_copy.set()
 
+    def copy_on(self) -> None:
+        if not (self.smb["server"] and self.smb["folder"]):
+            raise Problem("Enter the shared folder in the admin portal's CDs tab first")
+        self.smb["enabled"] = True
+        config.save()
+        self.push()
+        self.wake_copy.set()
+
     def copy_loop(self) -> None:
         while not self.stop.is_set():
             self.wake_copy.wait(15)
@@ -652,18 +757,33 @@ class Importer:
             todo = [MUSIC / folder / n for n in entry["files"].values()]
             todo += [c for c in (MUSIC / folder / "cover.jpg", MUSIC / folder / "cover.png") if c.exists()]
         sent = []
+        meter, shown = Meter(), [0.0]
+        total = sum(p.stat().st_size for p in todo if p.exists()) or 1
+
+        def moved(n: int) -> None:
+            meter.add(n)
+            now = time.monotonic()
+            if now - shown[0] < 1:
+                return
+            shown[0] = now
+            self.copying = {**(self.copying or {}), "percent": min(100, round(meter.total / total * 100)),
+                            "mb": round(meter.total / 1e6), "total_mb": round(total / 1e6),
+                            "mbps": round(meter.rate / 1e6, 1), "elapsed": round(meter.elapsed),
+                            "eta": round((total - meter.total) / meter.rate) if meter.rate else None}
+            self.push()
+
         try:
             with smbcopy.Share(self.smb) as share:
                 if smb.get("at") != share.root:  # a new shared folder: nothing of ours is there yet
                     smb.update(at=share.root, files=[])
                 ours = {f.casefold() for f in smb["files"]}  # files this app put there; safe to replace
                 for i, src in enumerate(todo, 1):
-                    self.copying = {"album": title, "file": i, "files": len(todo)}
+                    self.copying = {**(self.copying or {}), "album": title, "file": i, "files": len(todo)}
                     self.push()
                     rel = f"{folder}/{src.name}"
                     if src.stem == "cover" and rel.casefold() not in ours and share.size(rel) is not None:
                         continue  # a picture is already there (another disc of the same set, or your own)
-                    share.put(src, rel, replace=bool(smb.get("replace")) or rel.casefold() in ours)
+                    share.put(src, rel, replace=bool(smb.get("replace")) or rel.casefold() in ours, sent=moved)
                     sent.append(rel)
                     with self.lock:
                         if rel.casefold() not in {f.casefold() for f in smb["files"]}:
@@ -686,7 +806,9 @@ class Importer:
         with self.lock:
             if entry not in self.entries or entry.get("edit", 0) != edit:
                 return
-            smb.update(state="done", error="", tries=0, replace=False, files=sent, copied=int(time.time()))
+            smb.update(state="done", error="", tries=0, replace=False, files=sent, copied=int(time.time()),
+                       stats={"seconds": round(meter.elapsed, 1), "mb": round(meter.total / 1e6, 1),
+                              "mbps": round(meter.total / 1e6 / max(0.1, meter.elapsed), 1)})
             if not self.smb["keep_local"]:
                 for n in entry["files"].values():
                     (MUSIC / folder / n).unlink(missing_ok=True)
@@ -715,7 +837,7 @@ class Importer:
         hide = ("toc", "discid", "seconds")
         with self.lock:
             out = [{**{k: v for k, v in e.items() if k not in hide}, "count": len(e["seconds"]),
-                    "smb": {k: e["smb"].get(k) for k in ("state", "error")}} for e in reversed(self.entries)]
+                    "smb": {k: e["smb"].get(k) for k in ("state", "error", "stats")}} for e in reversed(self.entries)]
             return json.loads(json.dumps(out))
 
 

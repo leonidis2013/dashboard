@@ -240,6 +240,7 @@
       <h2>CD drive</h2>
       <div class="row" style="justify-content:space-between"><div id="cd-now" style="flex:1;min-width:220px"></div><div class="row" id="cd-btns"></div></div>
       <div id="cd-bar" class="cd-bar" hidden><i></i></div>
+      <p class="hint" id="cd-speed"></p>
     </div>
     <div class="card" id="cd-review-card" hidden><h2>Waiting for you</h2><div id="cd-review"></div></div>
     <div class="grid">
@@ -249,8 +250,9 @@
         <label class="check" style="margin-top:10px"><input type="checkbox" data-k="cds.auto_import"> Start by itself when a disc goes in</label>
         <label class="check" style="margin-top:10px"><input type="checkbox" data-k="cds.confirm"> Let me check each album before it’s sent to the shared folder</label>
         <label class="check" style="margin-top:10px"><input type="checkbox" data-k="cds.eject"> Eject when finished</label>
+        <label class="check" style="margin-top:10px"><input type="checkbox" data-k="cds.verify"> Read every track twice and compare</label>
         <label style="margin-top:12px">Prefer albums released in (country code) <input data-k="cds.country" maxlength="2" placeholder="US"></label>
-        <p class="hint">Songs are saved as FLAC, with no loss of quality. Names and covers come from MusicBrainz and the Cover Art Archive.</p>
+        <p class="hint">Songs are saved as FLAC, 16-bit / 44.1 kHz: everything that is on the CD, nothing lost. Reading twice catches misreads that don’t show up as errors, and takes about twice as long. Names and covers come from MusicBrainz and the Cover Art Archive.</p>
       </div>
       <div class="card">
         <h2>Shared folder (SMB)</h2>

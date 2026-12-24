@@ -40,7 +40,15 @@
 .cd-item span.warn { color: var(--warn); }
 .cd-foot { color: var(--muted); font-size: 16px; }
 .cd-foot .warn { color: var(--warn); }
+.cd-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 16px; margin-top: 12px; }
+.cd-stats small { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.cd-stats b { font-size: 21px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.cd-copy h4 { margin: 0 0 6px; }
+.cd-copy .bar { height: 10px; margin-top: 10px; }
+.cd-line { display: flex; justify-content: space-between; align-items: center; gap: 14px; font-size: 18px; }
+#cd-review:empty { display: none; }
 @media (max-height: 820px) {
+  .cd-stats b { font-size: 18px; }
   .cd-now { min-height: 0; gap: 18px; }
   .cd-now .cd-art { width: 140px; height: 140px; }
   .cd-title { font-size: 24px; } .cd-sub { font-size: 17px; }

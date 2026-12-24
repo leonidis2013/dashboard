@@ -279,6 +279,11 @@ async def cds_scan_case(eid: str, request: Request):
     return await run_in_threadpool(_cd, cds.importer.scan_case, eid, data)
 
 
+@app.post("/api/cds/copy/on", dependencies=[panel])
+def cds_copy_on():
+    return _cd(cds.importer.copy_on)
+
+
 @app.post("/api/cds/copy", dependencies=[admin])
 def cds_copy(body: dict):
     return _cd(cds.importer.copy_again, bool(body.get("everything")), str(body.get("replace", "")))
