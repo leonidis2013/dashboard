@@ -71,6 +71,7 @@ const CDS = (() => {
       <div><b style="font-size:20px">${esc(e.meta.album)}</b> <span class="muted">${esc([e.meta.artist, e.meta.year, `${e.count} tracks`].filter(Boolean).join(' · '))}</span></div>
       <div class="why">${esc([e.reason, badText(e)].filter(Boolean).join(' · '))}</div>
       ${picks ? `<div class="cd-picks">${picks}</div>` : ''}
+      ${e.suggest?.length ? `<div class="cd-guess"><span class="muted">Is it one of these?</span>${e.suggest.map((s) => `<button class="pp-btn small" data-act="suggest" data-k="${esc(s.key)}">${esc(s.label)}</button>`).join('')}</div>` : ''}
       <div class="muted">Scan the code with your phone to edit the names, or to photograph the cover and the back of the case.</div>
       <div class="pp-row wrap">${e.check ? btn('keep', state.cds.smb?.enabled ? 'Looks good, send it' : 'Looks good', 'primary') : btn('lookup', 'Look up again') + btn('keep', 'Keep as shown')}
         <button class="pp-btn small danger hold" data-hold="delete">Delete<small>hold</small></button></div></div>
@@ -127,6 +128,7 @@ const CDS = (() => {
       else if (!id) await post('drive/' + act);
       else if (act === 'pick') await post(`entry/${id}/save`, { candidate: +b.dataset.i });
       else if (act === 'keep') await post(`entry/${id}/save`);
+      else if (act === 'suggest') await post(`entry/${id}/suggest`, { key: b.dataset.k });
       else if (act === 'lookup') await post(`entry/${id}/lookup`);
       b.disabled = false;
     });

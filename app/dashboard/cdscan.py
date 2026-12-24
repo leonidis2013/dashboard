@@ -230,17 +230,24 @@ def _headings(readings: list[list[dict]], titles: list[str]) -> list[str]:
     return [t for t, _ in sorted(whole.values(), key=lambda v: -v[1])][:4]
 
 
-def read_case(photo: bytes, count: int) -> dict:
-    """{"tracks": [{"title", "sure"}, ...], "found", "artist", "headings"}; unread titles are empty."""
+def read_case(photo: bytes, count: int, tell=lambda percent, text, found: None) -> dict:
+    """tell(percent, what is happening, tracks found so far) is called along the way.
+
+    {"tracks": [{"title", "sure"}, ...], "found", "artist", "headings"}; unread titles are empty."""
     try:
         im = ImageOps.exif_transpose(Image.open(io.BytesIO(photo))).convert("RGB")
     except Exception as e:
         raise Unreadable("That picture can't be opened") from e
+    tell(3, "Cleaning up the photo", 0)
     im = im.resize((WIDTH, max(1, round(im.height * WIDTH / im.width))), Image.LANCZOS)
     jobs = [(v, 6) for v in _versions(im)]
     jobs += [(v, 4) for v, _ in jobs[:7:3]]
     with ThreadPoolExecutor(min(3, os.cpu_count() or 1)) as pool:
-        readings = list(pool.map(lambda j: _read(*j), jobs))
+        readings, seen = [], set()
+        for lines in pool.map(lambda j: _read(*j), jobs):
+            readings.append(lines)
+            seen |= set(_tracks(lines, count))
+            tell(5 + round(50 * len(readings) / len(jobs)), "Looking for the track list", len(seen))
     hits = [(n, h) for lines in readings for n, h in _tracks(lines, count).items()]
     options: dict[int, list] = {}
     cuts: dict[int, list[bool]] = {}
@@ -256,8 +263,12 @@ def read_case(photo: bytes, count: int) -> dict:
                   for n in range(1, count + 1) if -half < at(n) < im.height for v, _ in jobs[:-3]]
         strips = [t for t in strips if t[2][3] - t[2][1] > 8]
         with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
-            got = [(n, id(v), hit) for (n, v, _), hit in
-                   zip(strips, pool.map(lambda t: _strip(t[1], t[2]), strips)) if hit]
+            got = []
+            for k, ((n, v, _), hit) in enumerate(zip(strips, pool.map(lambda t: _strip(t[1], t[2]), strips)), 1):
+                if hit:
+                    got.append((n, id(v), hit))
+                    seen.add(n)
+                tell(55 + round(43 * k / len(strips)), f"Reading track {n} of {count}", len(seen))
         # Not every clean-up suits every card. Only the ones that read this card best get a vote.
         merit: dict[int, float] = {}
         for _, v, (title, conf, _) in got:
@@ -269,6 +280,7 @@ def read_case(photo: bytes, count: int) -> dict:
                 options.setdefault(n, []).append((title, conf * (0.6 + 0.4 * merit[v] / (merit[top[0]] or 1))))
     for n, h in hits:  # whole-page readings: a lighter vote, more so when the row was read on its own
         options.setdefault(n, []).append((h[0], h[1] * (0.4 if rows else 1)))
+    tell(99, "Comparing the readings", len(options))
     tracks = []
     for n in range(1, count + 1):
         title, sure = _vote(options[n]) if n in options else ("", False)

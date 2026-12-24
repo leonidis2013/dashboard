@@ -112,23 +112,27 @@ const CDS = (() => {
     p.classList.toggle('solo', !m.compilation && m.tracks.every((t) => t.artist === m.artist));
     const field = (k, label, extra = '') => `<label>${label} <input data-m="${k}" value="${esc(m[k])}" ${extra}></label>`;
     const u = edit.unsure;
-    p.innerHTML = `
+    const list = (id, key) => `<datalist id="${id}">${[...new Set(entries.map((x) => x.meta[key]))].filter((v) => v && !/^Unknown/.test(v)).sort().map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`;
+    p.innerHTML = `${list('cd-artists', 'artist')}${list('cd-albums', 'album')}
       <div class="cd-shots">
         <label class="btn">📷 Photo of the cover <input type="file" id="cd-cover" accept="image/*" capture="environment" hidden></label>
         <label class="btn">📷 Scan the back of the case <input type="file" id="cd-back" accept="image/*" capture="environment" hidden></label>
         <label class="btn">Choose a cover picture… <input type="file" id="cd-pick-cover" accept="image/*" hidden></label></div>
+      <div class="cd-prog" id="cd-prog" hidden></div>
       <div class="cd-note" id="cd-note" ${edit.note ? '' : 'hidden'}>${esc(edit.note || '')}</div>
+      ${e?.suggest?.length ? `<div class="cd-chips">Is it one of these? ${e.suggest.map((s) => `<button class="btn small" data-a="suggest" data-k="${esc(s.key)}">${esc(s.label)}</button>`).join('')}</div>` : ''}
       ${edit.heads.length ? `<div class="cd-chips">Album name? ${edit.heads.map((h, i) => `<button class="btn small" data-a="head" data-i="${i}">${esc(h)}</button>`).join('')}</div>` : ''}
       <div><div class="row"><input id="cd-q" style="flex:1" placeholder="Search: artist and album, or the barcode number" value="${esc(edit.q || '')}"><button class="btn" data-a="search">Search</button></div>
         <div class="row" style="margin-top:8px">${edit.results.map((c, i) => `<button class="cd-pick ${c.mbid && c.mbid === m.mbid ? 'on' : ''}" data-a="use" data-i="${i}">${esc(c.album)}
           <small>${esc([c.artist, c.year, c.country, c.discs > 1 ? `disc ${c.disc} of ${c.discs}` : ''].filter(Boolean).join(' · '))}</small></button>`).join('')}${edit.msg ? `<span class="muted">${esc(edit.msg)}</span>` : ''}</div></div>
-      <div class="grid">${field('artist', 'Album artist', edit.guessed ? 'class="check"' : '')}${field('album', 'Album')}${field('year', 'Year', 'inputmode="numeric" maxlength="4"')}
+      <div class="grid">${field('artist', 'Album artist', `list="cd-artists" autocomplete="off" ${edit.guessed ? 'class="check"' : ''}`)}${field('album', 'Album', 'list="cd-albums" autocomplete="off"')}${field('year', 'Year', 'inputmode="numeric" maxlength="4"')}
         ${field('disc', 'Disc', 'type="number" min="1"')}${field('discs', 'Discs in set', 'type="number" min="1"')}</div>
       <label class="check"><input type="checkbox" data-m="compilation" ${m.compilation ? 'checked' : ''}> Compilation (various artists)</label>
       <div>${m.tracks.map((t, i) => `<div class="track"><span class="muted">${i + 1}</span><input data-t="${i}" data-f="title" class="${u[i] ? 'check' : ''}" value="${esc(t.title)}" aria-label="Track ${i + 1} title"><input data-t="${i}" data-f="artist" value="${esc(t.artist)}" aria-label="Track ${i + 1} artist"></div>`).join('')}</div>
       <div class="row"><button class="btn primary" data-a="save">${e?.status === 'review' && st.smb?.enabled ? 'Save and send' : 'Save'}</button>
         <button class="btn" data-a="close">Close</button></div>`;
     document.querySelector(`[data-slot="${edit.id}"]`)?.appendChild(p);
+    drawProgress();
   }
 
   function openEditor(e) {
@@ -156,6 +160,15 @@ const CDS = (() => {
     if (!edit) return;
     if (a === 'close') { closeEditor(); return; }
     readForm();
+    if (a === 'suggest') {
+      // Album details come from the suggestion; track names already typed or scanned stay.
+      const cur = edit, r = await act(`entry/${edit.id}/suggest`, { key: b.dataset.k });
+      if (!r || edit !== cur) return;
+      readForm();
+      const was = edit.meta.artist, tracks = edit.meta.tracks;
+      edit.meta = { ...r.result, tracks: tracks.map((t) => ({ ...t, artist: t.artist === was ? r.result.artist : t.artist })) };
+      edit.guessed = false; rev = -1; drawEditor(); return;
+    }
     if (a === 'head') { edit.meta.album = edit.heads[+b.dataset.i]; drawEditor(); return; }
     if (a === 'use') { edit.meta = structuredClone(edit.results[+b.dataset.i]); edit.unsure = []; drawEditor(); return; }
     b.disabled = true;
@@ -205,12 +218,51 @@ const CDS = (() => {
     drawEditor();
   }
 
+  // What the photo reader is doing, so a long wait never looks like nothing is happening.
+  function drawProgress() {
+    const el = $('cd-prog'), s = edit?.scan;
+    if (!el) return;
+    el.hidden = !s;
+    if ($('cd-back')) $('cd-back').disabled = !!s;
+    if (!s) return;
+    const secs = Math.round((Date.now() - s.t0) / 1000);
+    if (!el.firstChild) el.innerHTML = '<div class="row"><b></b><span></span></div><div class="cd-bar"><i></i></div><small></small>';
+    el.querySelector('b').textContent = s.text + '…';
+    el.querySelector('span').textContent = `${s.percent}%`;
+    el.querySelector('i').style.width = s.percent + '%';
+    el.querySelector('small').textContent = `${s.count ? `Found ${s.found} of ${s.count} tracks so far · ` : ''}${secs} s. You can keep this open; it usually takes under a minute.`;
+  }
+
+  // Send the photo with its own upload progress, then follow the reader until it answers.
+  function sendScan(id, pic, mine) {
+    return new Promise((done, fail) => {
+      const x = new XMLHttpRequest();
+      let timer = 0;
+      const step = (percent, text, more = {}) => { if (edit === mine && mine.scan) { Object.assign(mine.scan, { percent: Math.max(mine.scan.percent, percent), text, ...more }); drawProgress(); } };
+      const follow = async () => {
+        try { const s = await api(`/api/cds/entry/${id}/scan`); if (s.text) step(10 + Math.round(s.percent * 0.9), s.text, { found: s.found, count: s.count }); else drawProgress(); } catch { drawProgress(); }
+        if (x.readyState !== 4) timer = setTimeout(follow, 500);
+      };
+      x.upload.onprogress = (e) => step(Math.round(10 * e.loaded / e.total), 'Sending the photo');
+      x.upload.onload = () => { step(10, 'Photo sent'); follow(); };
+      x.onload = () => { clearTimeout(timer); try { const j = JSON.parse(x.responseText); if (x.status === 200) done(j); else fail(new Error(j.detail || `HTTP ${x.status}`)); } catch { fail(new Error(`HTTP ${x.status}`)); } };
+      x.onerror = () => { clearTimeout(timer); fail(new Error('Lost the connection to the panel. Try again.')); };
+      x.open('POST', `/api/cds/entry/${id}/scan`); x.send(pic);
+    });
+  }
+
   async function scanBack(id, file) {
     const pic = await PHOTO.straighten(file, { title: 'Back of the case', square: false, size: 2200 });
     if (!pic) return;
-    note('Reading the track list… this takes up to a minute.');
-    const r = await api(`/api/cds/entry/${id}/scan`, { method: 'POST', body: pic });
-    if (edit?.id !== id) return;
+    const mine = edit;
+    if (mine?.id !== id) return;
+    note('');
+    mine.scan = { percent: 0, text: 'Sending the photo', t0: Date.now() };
+    drawProgress();
+    $('cd-prog')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    let r;
+    try { r = await sendScan(id, pic, mine); } finally { mine.scan = null; if (edit === mine) drawProgress(); }
+    if (edit !== mine) return;
     if (r.ok) propose(r.result); else note(r.error);
   }
 

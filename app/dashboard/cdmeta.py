@@ -135,6 +135,19 @@ def lookup(discid: str, toc_query: str, seconds: list[int], country: str = "US",
     return {"sure": sure and len(albums) == 1, "candidates": found[:12]}
 
 
+def next_in_set(mbids: list[str], started: dict[str, set[int]], seconds: list[int]) -> dict:
+    """A disc nobody has registered may still belong to a set that is already begun: look for
+    a disc of those sets, not imported yet, with the same track lengths."""
+    found = []
+    for mbid in mbids[:3]:
+        rel = _mb(f"release/{mbid}", inc="artist-credits+recordings+release-groups") or {}
+        for medium in rel.get("media") or []:
+            m = _meta(rel, medium)
+            if m["disc"] not in started.get(mbid, set()) and _fits(m, seconds, 6):
+                found.append(m)
+    return {"sure": len(found) == 1 and len(seconds) >= 4 and _fits(found[0], seconds, 3), "candidates": found}
+
+
 def search(text: str, seconds: list[int], country: str = "US") -> list[dict]:
     """Search by words (artist, album) or by the barcode number on the case."""
     digits = re.sub(r"[\s-]", "", text)

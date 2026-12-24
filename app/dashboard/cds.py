@@ -70,6 +70,37 @@ def blank_meta(count: int) -> dict:
             "tracks": [{"title": f"Track {i}", "artist": "Unknown Artist"} for i in range(1, count + 1)]}
 
 
+COUNT = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"]
+SERIES = re.compile(r"^(.*?\S.*?)(\d{1,2})(\W*)$")
+SERIES_WORD = re.compile(r"^(.*\b(?:volume|vol\.?|part|pt\.?|book|number|no\.?)\s+)([a-z]+)(\W*)$", re.I)
+
+
+def series(title: str) -> tuple[str, int, str, list[str] | None] | None:
+    """'God Is Great! 1' -> ('God Is Great! ', 1, '', None): a title that counts, taken apart."""
+    m = SERIES_WORD.match(title)
+    if m:
+        for words in (COUNT, ROMAN):
+            if m[2].lower() in words:
+                return m[1], words.index(m[2].lower()) + 1, m[3], words
+    m = SERIES.match(title)
+    if m and not m[1][-1].isdigit() and not re.search(r"[.,:/]$", m[1]):
+        return m[1], int(m[2]), m[3], None
+    return None
+
+
+def counted(like: str, stem: str, n: int, tail: str, words: list[str] | None) -> str:
+    """The same title with another number, written the way the first one was."""
+    if words is None:
+        digits = re.search(r"(\d+)\W*$", like)
+        return f"{stem}{n:0{len(digits[1]) if digits and digits[1].startswith('0') else 1}d}{tail}"
+    if n > len(words):
+        return f"{stem}{n}{tail}"
+    old = SERIES_WORD.match(like)[2]
+    w = words[n - 1]
+    return stem + (w.upper() if old.isupper() else w.capitalize() if old[0].isupper() else w) + tail
+
+
 def clean_meta(raw: dict, count: int) -> dict:
     """Check album details that came from the browser."""
     def text(v, what: str = "") -> str:
@@ -157,6 +188,7 @@ class Importer:
         self.lock = threading.RLock()     # guards the index and moving files around
         self.entries: list[dict] = []
         self.scanning = threading.Lock()
+        self.scan: dict = {}              # progress of the case photo being read
         self.stop = threading.Event()
         self.cancel = threading.Event()
         self.wake_copy = threading.Event()
@@ -455,16 +487,105 @@ class Importer:
     def sets_started(self) -> dict[str, set[int]]:
         out: dict[str, set[int]] = {}
         with self.lock:
-            for e in self.entries:
+            for e in reversed(self.entries):  # latest first
                 m = e["meta"]
                 if (e["status"] == "library" or e.get("check")) and m["mbid"] and m["discs"] > 1:
                     out.setdefault(m["mbid"], set()).add(m["disc"])
         return out
 
+    def suggestions(self, entry: dict) -> list[dict]:
+        """What an unrecognized disc probably is, going by the albums imported before it."""
+        out: list[dict] = []
+        seen: set[str] = set()
+        mine = entry["id"]
+        with self.lock:
+            others = [e for e in reversed(self.entries) if e["id"] != mine and not e["meta"]["album"].startswith("Unknown Album")]
+            titles = {(e["meta"]["artist"].casefold(), e["meta"]["album"].casefold()) for e in others}
+
+            def add(kind: str, e: dict, label: str, **change) -> None:
+                m = {k: e["meta"][k] for k in ("artist", "album", "year", "disc", "discs", "compilation", "mbid", "rgid")}
+                m.update(change)
+                key = f"{m['artist']}|{m['album']}|{m['disc']}".casefold()
+                if key not in seen:
+                    seen.add(key)
+                    out.append({"key": f"{kind}:{e['id']}", "kind": kind, "label": label, "meta": m})
+
+            recent = others[:12]
+            for e in recent:  # a set with discs still to come is the best guess
+                m = e["meta"]
+                if m["discs"] > 1:
+                    left = [d for d in self.discs_left(m) if d != m["disc"]]
+                    if left:
+                        add("set", e, f"Disc {left[0]} of {m['album']}", disc=left[0])
+            for e in recent:  # "… 1" is probably followed by "… 2"
+                m = e["meta"]
+                s = series(m["album"])
+                if s:
+                    n = s[1] + 1
+                    while n < 99 and (m["artist"].casefold(), counted(m["album"], s[0], n, s[2], s[3]).casefold()) in titles:
+                        n += 1
+                    title = counted(m["album"], s[0], n, s[2], s[3])
+                    add("series", e, title, album=title, year="", disc=1, discs=1, mbid="", rgid="")
+            for e in recent[:3]:  # or a second disc nobody mentioned yet
+                m = e["meta"]
+                if m["discs"] == 1:
+                    add("more", e, f"Disc 2 of {m['album']}", disc=2, discs=2)
+        return out[:4]
+
+    def suggest(self, eid: str, key: str) -> dict:
+        """Fill in the album details from a suggestion; track names stay as they are."""
+        with self.lock:
+            entry = self.get(eid)
+            pick = next((s for s in self.suggestions(entry) if s["key"] == key), None)
+            if entry["status"] != "review" or not pick:
+                raise Problem("That suggestion no longer applies")
+            self.apply_suggestion(entry, pick)
+            self.save()
+            return entry["meta"]
+
+    def apply_suggestion(self, entry: dict, pick: dict) -> None:
+        old, new = entry["meta"], pick["meta"]
+        tracks = [{**t, "artist": new["artist"] if t["artist"] == old["artist"] else t["artist"]} for t in old["tracks"]]
+        entry["meta"] = {**old, **new, "tracks": tracks}
+        src = next((e for e in self.entries if e["id"] == pick["key"].split(":")[1]), None)
+        self.drop_borrowed(entry)
+        if pick["kind"] != "series" and not entry["cover"] and src and src["cover"] and (COVERS / src["cover"]).exists():
+            name = entry["id"] + Path(src["cover"]).suffix  # discs of a set share their cover
+            shutil.copyfile(COVERS / src["cover"], COVERS / name)
+            entry.update(cover=name, borrowed=True)
+
+    @staticmethod
+    def drop_borrowed(entry: dict) -> None:
+        """Forget a cover taken over from another disc, when this turns out to be another album."""
+        if entry.pop("borrowed", False) and entry["cover"]:
+            (COVERS / entry["cover"]).unlink(missing_ok=True)
+            entry["cover"] = ""
+
+    def same_set(self, entry: dict, meta: dict) -> list[dict]:
+        name = folder_name(meta).casefold()
+        return [e for e in self.entries if e is not entry and folder_name(e["meta"]).casefold() == name
+                and e["meta"]["disc"] != meta["disc"]]
+
+    def match_totals(self, eid: str) -> None:
+        """When a set turns out to have more discs, bring the earlier ones in line (names and tags)."""
+        with self.lock:
+            entry = self.get(eid)
+            total = entry["meta"]["discs"]
+            behind = [e for e in self.same_set(entry, entry["meta"]) if e["meta"]["discs"] < total]
+            for e in behind:
+                meta = {**e["meta"], "discs": total}
+                if e["status"] == "library" and e["local"]:
+                    self.file_album(e["id"], meta)
+                elif e["status"] == "review":
+                    e["meta"] = meta
+                    self.save()
+
     def identify(self, found: dict, discid: str, toc_query: str, seconds: list[int]) -> None:
         try:
-            found.update(cdmeta.lookup(discid, toc_query, seconds, self.cfg["country"],
-                                       self.sets_started()), error="")
+            started = self.sets_started()
+            found.update(cdmeta.lookup(discid, toc_query, seconds, self.cfg["country"], started), error="")
+            if not found["candidates"] and started:
+                found.update(cdmeta.next_in_set(list(started), started, seconds))
         except Exception as e:
             log.warning("CD lookup: %s", e)
             found["error"] = "Couldn't reach MusicBrainz to look up the name"
@@ -491,6 +612,14 @@ class Importer:
                  "bad": bad, "files": files, "folder": "", "cover": "", "local": True, "added": int(time.time()),
                  "stats": stats,
                  "smb": {"state": "pending", "files": []}}
+        if not cands:
+            # Only when the disc just before this one was part of the set; an older unfinished
+            # set is offered as a suggestion, but must not claim every unknown disc.
+            before = self.entries[-1]["id"] if self.entries else ""
+            likely = next((s for s in self.suggestions(entry) if s["key"] == f"set:{before}"), None)
+            if likely:  # a set is under way: assume this is its next disc, and say so
+                self.apply_suggestion(entry, likely)
+                entry["reason"] = reason = f"Probably disc {likely['meta']['disc']} of this set. Check the names"
         with self.lock:
             self.entries.append(entry)
             self.save()
@@ -541,6 +670,7 @@ class Importer:
                 (COVERS / entry["cover"]).unlink(missing_ok=True)
             tmp.replace(COVERS / name)
             entry["cover"] = name
+            entry.pop("borrowed", None)
             self.save()
 
     # Filing -------------------------------------------------------------------
@@ -636,10 +766,15 @@ class Importer:
             else:
                 pick = entry["meta"]
             meta = clean_meta(pick or {}, count)
+            meta["discs"] = max([meta["discs"], *(e["meta"]["discs"] for e in self.same_set(entry, meta))])
+            if entry.get("borrowed") and not self.same_set(entry, meta):
+                self.drop_borrowed(entry)
             new_art = meta["mbid"] and meta["mbid"] != entry["meta"].get("mbid")
         if new_art and not body.get("keep_cover"):
             self.fetch_cover(entry, meta)
         self.file_album(eid, meta)
+        if meta["discs"] > 1:
+            self.match_totals(eid)
 
     def retry_lookup(self, eid: str) -> None:
         entry = self.get(eid)
@@ -679,11 +814,18 @@ class Importer:
         entry = self.get(eid)
         if not self.scanning.acquire(blocking=False):
             raise Problem("Another photo is being read; try again in a moment")
+        count = len(entry["seconds"])
+
+        def tell(percent: int, text: str, found: int) -> None:
+            self.scan = {"id": eid, "percent": percent, "text": text, "found": found, "count": count}
+
         try:
-            return cdscan.read_case(photo, len(entry["seconds"]))
+            tell(1, "Photo received", 0)
+            return cdscan.read_case(photo, count, tell)
         except cdscan.Unreadable as e:
             raise Problem(str(e)) from e
         finally:
+            self.scan = {}
             self.scanning.release()
 
     def delete(self, eid: str) -> None:
@@ -837,6 +979,8 @@ class Importer:
         hide = ("toc", "discid", "seconds")
         with self.lock:
             out = [{**{k: v for k, v in e.items() if k not in hide}, "count": len(e["seconds"]),
+                    "suggest": [{k: s[k] for k in ("key", "label")} for s in self.suggestions(e)]
+                    if e["status"] == "review" and not e.get("check") else [],
                     "smb": {k: e["smb"].get(k) for k in ("state", "error", "stats")}} for e in reversed(self.entries)]
             return json.loads(json.dumps(out))
 

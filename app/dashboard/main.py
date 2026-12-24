@@ -239,6 +239,11 @@ def cds_lookup(eid: str):
     return _cd(cds.importer.retry_lookup, eid)
 
 
+@app.post("/api/cds/entry/{eid}/suggest", dependencies=[panel])
+def cds_suggest(eid: str, body: dict):
+    return _cd(cds.importer.suggest, eid, str(body.get("key", "")))
+
+
 @app.post("/api/cds/entry/{eid}/search", dependencies=[panel])
 def cds_search(eid: str, body: dict):
     return _cd(cds.importer.search, eid, str(body.get("text", "")))
@@ -271,6 +276,12 @@ async def _picture(request: Request, limit: int) -> bytes:
 async def cds_set_cover(eid: str, request: Request):
     data = await _picture(request, cds.cdmeta.MAX_COVER)
     return await run_in_threadpool(_cd, cds.importer.set_cover, eid, data)
+
+
+@app.get("/api/cds/entry/{eid}/scan", dependencies=[admin])
+def cds_scan_progress(eid: str):
+    s = cds.importer.scan
+    return s if s.get("id") == eid else {}
 
 
 @app.post("/api/cds/entry/{eid}/scan", dependencies=[admin])
