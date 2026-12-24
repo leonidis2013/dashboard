@@ -43,16 +43,17 @@ const CDS = (() => {
     return out.filter(Boolean).join(' · ');
   }
 
+  const seriesOf = (m) => (m.series ? `${m.series}${m.number ? ` ${m.number}` : ''}` : '');
   const sel = new Set(); // albums ticked in the Imported list
 
   function row(e) {
     const s = st.smb || {};
-    const v = e.verified;
+    const v = e.verified, m0 = e.meta;
     const proof = v ? (v.ok ? '<span class="good">✓ checked</span>' : `<span class="warn">check: ${esc(v.error)}</span>`) : e.todo ? 'waiting to be checked' : '';
     const copy = !s.enabled ? '' : !e.local ? 'only on the shared folder' : { done: 'on the shared folder', pending: 'waiting to copy', error: `<span class="warn">not copied: ${esc(e.smb.error)}</span>`,
       conflict: `<span class="warn">${esc(e.smb.error)}</span>` }[e.smb.state] || '';
     const bad = badText(e);
-    const parts = [esc(e.meta.artist), e.meta.year, `${e.count} tracks`, e.status === 'review' ? `<span class="${e.check ? '' : 'warn'}">${esc(e.reason)}</span>` : copy, e.status === 'review' ? '' : proof,
+    const parts = [esc(e.meta.artist), m0.series ? `<b>${esc(seriesOf(m0))}</b>` : '', e.meta.year, `${e.count} tracks`, e.status === 'review' ? `<span class="${e.check ? '' : 'warn'}">${esc(e.reason)}</span>` : copy, e.status === 'review' ? '' : proof,
       bad && `<span class="warn">${esc(bad)}</span>`].filter(Boolean).join(' · ');
     return `<div class="cd-row" data-id="${e.id}">${e.status === 'library' ? `<input type="checkbox" class="pick" ${sel.has(e.id) ? 'checked' : ''} aria-label="Select ${esc(e.meta.album)}">` : ''}${cover(e)}<div class="t"><b>${esc(e.meta.album)}</b>${e.meta.discs > 1 ? ` <span class="muted">disc ${e.meta.disc} of ${e.meta.discs}</span>` : ''}<div>${parts}</div>${e.stats ? `<div>${esc(statText(e))}</div>` : ''}</div>
       ${e.smb.state === 'conflict' ? '<button class="btn small" data-a="replace">Replace it</button>' : ''}
@@ -83,7 +84,7 @@ const CDS = (() => {
     rev = st.rev;
     const find = $('cd-filter').value.trim().toLowerCase();
     const review = entries.filter((e) => e.status === 'review');
-    const lib = entries.filter((e) => e.status === 'library' && (!find || `${e.meta.artist} ${e.meta.album}`.toLowerCase().includes(find)));
+    const lib = entries.filter((e) => e.status === 'library' && (!find || `${e.meta.artist} ${seriesOf(e.meta)} ${e.meta.album}`.toLowerCase().includes(find)));
     // Rows are rebuilt around the open editor, so nothing being typed is lost.
     const panel = document.getElementById('cd-editor');
     const focus = panel && panel.contains(document.activeElement) ? document.activeElement : null;
@@ -116,10 +117,10 @@ const CDS = (() => {
     let p = document.getElementById('cd-editor');
     if (!p) { p = document.createElement('div'); p.id = 'cd-editor'; p.className = 'cd-edit'; }
     p.classList.toggle('solo', !m.compilation && m.tracks.every((t) => t.artist === m.artist));
-    const field = (k, label, extra = '') => `<label>${label} <input data-m="${k}" value="${esc(m[k])}" ${extra}></label>`;
+    const field = (k, label, extra = '', wide = false) => `<label class="${wide ? 'wide' : ''}">${label} <input data-m="${k}" value="${esc(m[k])}" ${extra}></label>`;
     const u = edit.unsure;
     const list = (id, key) => `<datalist id="${id}">${[...new Set(entries.map((x) => x.meta[key]))].filter((v) => v && !/^Unknown/.test(v)).sort().map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`;
-    p.innerHTML = `${list('cd-artists', 'artist')}${list('cd-albums', 'album')}
+    p.innerHTML = `${list('cd-series', 'series')}${list('cd-artists', 'artist')}${list('cd-albums', 'album')}
       <div class="cd-shots">
         <label class="btn">📷 Photo of the cover <input type="file" id="cd-cover" accept="image/*" capture="environment" hidden></label>
         <label class="btn">📷 Scan the back of the case <input type="file" id="cd-back" accept="image/*" capture="environment" hidden></label>
@@ -131,7 +132,7 @@ const CDS = (() => {
       <div><div class="row"><input id="cd-q" style="flex:1" placeholder="Search: artist and album, or the barcode number" value="${esc(edit.q || '')}"><button class="btn" data-a="search">Search</button></div>
         <div class="row" style="margin-top:8px">${edit.results.map((c, i) => `<button class="cd-pick ${c.mbid && c.mbid === m.mbid ? 'on' : ''}" data-a="use" data-i="${i}">${esc(c.album)}
           <small>${esc([c.artist, c.year, c.country, c.discs > 1 ? `disc ${c.disc} of ${c.discs}` : ''].filter(Boolean).join(' · '))}</small></button>`).join('')}${edit.msg ? `<span class="muted">${esc(edit.msg)}</span>` : ''}</div></div>
-      <div class="grid">${field('artist', 'Album artist', `list="cd-artists" autocomplete="off" ${edit.guessed ? 'class="check"' : ''}`)}${field('album', 'Album', 'list="cd-albums" autocomplete="off"')}${field('year', 'Year', 'inputmode="numeric" maxlength="4"')}
+      <div class="grid">${field('artist', 'Album artist', `list="cd-artists" autocomplete="off" ${edit.guessed ? 'class="check"' : ''}`, true)}${field('album', 'Album or story', 'list="cd-albums" autocomplete="off"', true)}${field('series', 'Series', 'list="cd-series" autocomplete="off" placeholder="if it belongs to one"', true)}${field('number', 'Number in series', 'inputmode="decimal" maxlength="5"')}${field('year', 'Year', 'inputmode="numeric" maxlength="4"')}
         ${field('disc', 'Disc', 'type="number" min="1"')}${field('discs', 'Discs in set', 'type="number" min="1"')}</div>
       <label class="check"><input type="checkbox" data-m="compilation" ${m.compilation ? 'checked' : ''}> Compilation (various artists)</label>
       <div>${m.tracks.map((t, i) => `<div class="track"><span class="muted">${i + 1}</span><input data-t="${i}" data-f="title" class="${u[i] ? 'check' : ''}" value="${esc(t.title)}" aria-label="Track ${i + 1} title"><input data-t="${i}" data-f="artist" value="${esc(t.artist)}" aria-label="Track ${i + 1} artist"></div>`).join('')}</div>
@@ -150,7 +151,7 @@ const CDS = (() => {
   function closeEditor() { document.getElementById('cd-editor')?.remove(); edit = null; }
 
   // ------------------------------------------------------------ check the shared folder, free the Pi
-  const shown = () => { const f = $('cd-filter').value.trim().toLowerCase(); return entries.filter((e) => e.status === 'library' && (!f || `${e.meta.artist} ${e.meta.album}`.toLowerCase().includes(f))); };
+  const shown = () => { const f = $('cd-filter').value.trim().toLowerCase(); return entries.filter((e) => e.status === 'library' && (!f || `${e.meta.artist} ${seriesOf(e.meta)} ${e.meta.album}`.toLowerCase().includes(f))); };
   const sizeOf = (list) => list.reduce((n, e) => n + (e.stats?.size_mb || 0), 0);
 
   function drawTools() {
@@ -164,6 +165,9 @@ const CDS = (() => {
     $('cd-all-text').textContent = picked.length ? `${picked.length} selected` : `Select all ${all.length}`;
     $('cd-check').disabled = !picked.length;
     $('cd-free').disabled = !here.length;
+    const away = picked.length - here.length;
+    $('cd-fetch').hidden = !away;
+    $('cd-fetch').textContent = `Bring ${away} back to the Pi`;
     $('cd-free').textContent = here.length ? `Check, then delete from the Pi (${size(sizeOf(here))})` : 'Check, then delete from the Pi';
   }
 
@@ -171,7 +175,7 @@ const CDS = (() => {
     const c = st.check, el = $('cd-check-prog');
     el.hidden = !c;
     if (!c) return;
-    el.querySelector('b').textContent = c.error ? `${c.error}. Trying again in a minute` : c.album ? `Checking “${c.album}”` : 'Waiting for copies to finish';
+    el.querySelector('b').textContent = c.error ? `${c.error}. Trying again in a minute` : c.album ? `${c.fetch ? 'Bringing back' : 'Checking'} “${c.album}”` : 'Waiting for copies to finish';
     const part = (c.done + (c.percent || 0) / 100) / c.total * 100;
     el.querySelector('i').style.width = part + '%';
     el.querySelector('small').textContent = `Album ${Math.min(c.done + 1, c.total)} of ${c.total}${c.file ? ` · song ${c.file} of ${c.files}` : ''}${c.mbps ? ` · ${c.mbps} MB/s` : ''}${c.free ? ' · each one is deleted from the Pi only if every song matches' : ''}`;
@@ -190,10 +194,14 @@ const CDS = (() => {
   });
   async function startCheck(free) {
     const picked = entries.filter((e) => sel.has(e.id) && (!free || e.local));
-    if (free && !confirm(`Check ${picked.length} album${picked.length > 1 ? 's' : ''} against the shared folder, then delete the Pi’s copy?\n\nEvery song is read back and compared first. Anything that doesn’t match stays on the Pi.\n\nAlbums deleted from the Pi can’t be renamed or grouped here any more.`)) return;
+    if (free && !confirm(`Check ${picked.length} album${picked.length > 1 ? 's' : ''} against the shared folder, then delete the Pi’s copy?\n\nEvery song is read back and compared first. Anything that doesn’t match stays on the Pi.\n\nAlbums deleted from the Pi can’t be renamed or grouped here until you bring them back.`)) return;
     const r = await act('check', { ids: picked.map((e) => e.id), free }, 'Checking');
     if (r) { sel.clear(); rev = -1; render(); }
   }
+  $('cd-fetch').onclick = async () => {
+    const r = await act('check', { ids: entries.filter((e) => sel.has(e.id) && !e.local).map((e) => e.id), fetch: true }, 'Bringing back');
+    if (r) { sel.clear(); rev = -1; render(); }
+  };
   $('cd-check').onclick = () => startCheck(false);
   $('cd-free').onclick = () => startCheck(true);
   $('cd-check-stop').onclick = () => act('check/stop', {}, 'Stopped');
@@ -215,7 +223,7 @@ const CDS = (() => {
     if (!grp.typed && picked.length) { // start from the best name among them, without its disc number
       const named = picked.find((e) => !/^Unknown/.test(e.meta.album)) || picked[0];
       const bare = named.meta.album.replace(/[\s,:(\[-]*\b(disc|disk|cd|part|volume|vol\.?)\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten)[)\]]?\s*$/i, '');
-      Object.assign(grp, { album: /^Unknown/.test(bare) ? '' : bare || named.meta.album, artist: /^Unknown/.test(named.meta.artist) ? '' : named.meta.artist, year: named.meta.year });
+      Object.assign(grp, { album: /^Unknown/.test(bare) ? '' : bare || named.meta.album, artist: /^Unknown/.test(named.meta.artist) ? '' : named.meta.artist, year: named.meta.year, series: named.meta.series || '', number: named.meta.number || '' });
       const used = picked.find((e) => e.word);
       if (used && !grp.wordTyped) grp.word = used.word;
     }
@@ -224,13 +232,14 @@ const CDS = (() => {
     const line = (e, i) => `<div class="cd-row ${i >= 0 ? 'on' : ''}" data-g="${e.id}"><span class="n">${i >= 0 ? i + 1 : ''}</span>${cover(e)}
       <div class="t"><b>${esc(e.meta.album)}</b>${e.meta.discs > 1 ? ` <span class="muted">disc ${e.meta.disc} of ${e.meta.discs}</span>` : ''}<div>${esc(e.meta.artist)} · ${e.count} tracks · ${esc(e.meta.tracks[0].title)}…${e.status === 'review' ? ' · waiting' : ''}</div></div>
       ${i >= 0 ? `<button class="btn small" data-gm="-1" ${i ? '' : 'disabled'} aria-label="Earlier">↑</button><button class="btn small" data-gm="1" ${i < picked.length - 1 ? '' : 'disabled'} aria-label="Later">↓</button>` : ''}</div>`;
-    const f = (k, label, extra = '') => `<label>${label} <input data-gf="${k}" value="${esc(grp[k])}" ${extra}></label>`;
+    const f = (k, label, extra = '', wide = false) => `<label class="${wide ? 'wide' : ''}">${label} <input data-gf="${k}" value="${esc(grp[k])}" ${extra}></label>`;
     const own = picked.flatMap((e) => e.meta.tracks.filter((t) => ownName(e, t)).map((t) => t.title));
     const total = picked.reduce((n, e) => n + e.meta.tracks.length, 0);
     const scroll = box.querySelector('.cd-group-list')?.scrollTop || 0;
-    box.innerHTML = `<p class="hint">Tap the discs in playing order. The arrows change the order.</p>
+    const known = (id, key) => `<datalist id="${id}">${[...new Set(entries.map((x) => x.meta[key]))].filter((v) => v && !/^Unknown/.test(v)).sort().map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`;
+    box.innerHTML = `${known('cg-artists', 'artist')}${known('cg-series', 'series')}<p class="hint">Tap the discs in playing order. The arrows change the order.</p>
       <div class="cd-group-list">${picked.map(line).join('')}${rest.map((e) => line(e, -1)).join('') || (picked.length ? '' : '<p class="muted">Import the discs first.</p>')}</div>
-      <div class="cd-edit"><div class="grid">${f('album', 'Name of the story or album')}${f('artist', 'Author or artist')}${f('year', 'Year', 'inputmode="numeric" maxlength="4"')}
+      <div class="cd-edit"><div class="grid">${f('album', 'Name of the story or album', '', true)}${f('artist', 'Author or artist', 'list="cg-artists"', true)}${f('series', 'Series', 'list="cg-series" placeholder="if it belongs to one"', true)}${f('number', 'Number in series', 'inputmode="decimal" maxlength="5"')}${f('year', 'Year', 'inputmode="numeric" maxlength="4"')}
         ${f('word', 'Name unnamed tracks', 'placeholder="leave as they are"')}</div>
       ${own.length ? `<label class="check"><input type="checkbox" id="cd-group-all" ${grp.all ? 'checked' : ''}> Number every track, and drop the ${own.length} name${own.length > 1 ? 's' : ''} some already have</label>` : ''}
       <p class="hint" style="margin:0">${!total ? 'Unnamed tracks are numbered straight through all the discs.'
@@ -241,14 +250,14 @@ const CDS = (() => {
     box.querySelector('.cd-group-list').scrollTop = scroll;
   }
 
-  $('cd-group-btn').onclick = () => { grp = grp ? null : { ids: [], artist: '', album: '', year: '', word: 'Part', all: false, typed: false }; drawGroup(); };
+  $('cd-group-btn').onclick = () => { grp = grp ? null : { ids: [], artist: '', album: '', year: '', series: '', number: '', word: 'Part', all: false, typed: false }; drawGroup(); };
   $('cd-group').addEventListener('input', (ev) => { const k = ev.target.dataset.gf; if (k) { grp[k] = ev.target.value; if (k !== 'word') { grp.typed = true; return; } grp.wordTyped = true; $('cd-group').querySelectorAll('[data-w]').forEach((s) => (s.textContent = grp.word || 'Part')); } });
   $('cd-group').addEventListener('change', (ev) => { if (ev.target.id === 'cd-group-all') { grp.all = ev.target.checked; drawGroup(); } });
   $('cd-group').addEventListener('click', async (ev) => {
     if (ev.target.closest('#cd-group-save')) {
       if (edit && grp.ids.includes(edit.id)) closeEditor();
       ev.target.disabled = true;
-      const r = await act('group', { ids: grp.ids, artist: grp.artist, album: grp.album, year: grp.year, word: grp.all ? grp.word.trim() || 'Part' : grp.word, all: grp.all }, 'Grouped');
+      const r = await act('group', { ids: grp.ids, artist: grp.artist, album: grp.album, year: grp.year, series: grp.series, number: grp.number, word: grp.all ? grp.word.trim() || 'Part' : grp.word, all: grp.all }, 'Grouped');
       if (r) grp = null;
       drawGroup();
       return;
@@ -294,7 +303,7 @@ const CDS = (() => {
       edit.guessed = false; rev = -1; drawEditor(); return;
     }
     if (a === 'head') { edit.meta.album = edit.heads[+b.dataset.i]; drawEditor(); return; }
-    if (a === 'use') { edit.meta = structuredClone(edit.results[+b.dataset.i]); edit.unsure = []; drawEditor(); return; }
+    if (a === 'use') { edit.meta = { ...structuredClone(edit.results[+b.dataset.i]), series: edit.meta.series || '', number: edit.meta.number || '' }; edit.unsure = []; drawEditor(); return; }
     b.disabled = true;
     if (a === 'search') {
       edit.q = $('cd-q').value;

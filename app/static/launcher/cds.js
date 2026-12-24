@@ -68,7 +68,7 @@ const CDS = (() => {
     const picks = (e.check ? [] : e.candidates || []).map((c, i) => `<button class="cd-pick" data-act="pick" data-i="${i}">${art(caa(c.mbid))}
       <div><b>${esc(c.album)}</b><span>${esc(c.artist)}</span><br><span>${esc([c.year, c.country, c.discs > 1 ? `disc ${c.disc} of ${c.discs}` : '', c.disambiguation].filter(Boolean).join(' · '))}</span></div></button>`).join('');
     return `<div class="card cd-rev ${e.check ? 'check' : ''}" data-id="${e.id}">${art(coverOf(e))}<div class="cd-info">
-      <div><b style="font-size:20px">${esc(e.meta.album)}</b> <span class="muted">${esc([e.meta.artist, e.meta.year, `${e.count} tracks`].filter(Boolean).join(' · '))}</span></div>
+      <div><b style="font-size:20px">${esc(e.meta.album)}</b> <span class="muted">${esc([e.meta.artist, e.meta.series && `${e.meta.series} ${e.meta.number || ''}`.trim(), e.meta.year, `${e.count} tracks`].filter(Boolean).join(' · '))}</span></div>
       <div class="why">${esc([e.reason, badText(e)].filter(Boolean).join(' · '))}</div>
       ${picks ? `<div class="cd-picks">${picks}</div>` : ''}
       ${e.suggest?.length ? `<div class="cd-guess"><span class="muted">Is it one of these?</span>${e.suggest.map((s) => `<button class="pp-btn small" data-act="suggest" data-k="${esc(s.key)}">${esc(s.label)}</button>`).join('')}</div>` : ''}
@@ -98,7 +98,7 @@ const CDS = (() => {
     if (c) return `<h4>Copying to the shared folder</h4><div class="cd-line"><b>${esc(c.album)}</b><span class="muted">file ${c.file} of ${c.files}${c.eta != null ? ` · ${clock(c.eta)} left` : ''}</span></div>
       <div class="bar"><div class="bar-fill" style="width:${c.percent || 0}%"></div></div>${c.mbps == null ? '' : tiles([['Speed', `${c.mbps} MB/s`], ['Copied', `${size(c.mb)} of ${size(c.total_mb)}`], ['Elapsed', clock(c.elapsed)], ['Albums waiting', m.waiting]])}`;
     const k = (state.cds || {}).check;
-    if (k) return `<h4>Checking the shared folder</h4><div class="cd-line"><b>${esc(k.error || k.album || 'Waiting for copies to finish')}</b><span class="muted">album ${Math.min(k.done + 1, k.total)} of ${k.total}</span></div>
+    if (k) return `<h4>${k.fetch ? 'Bringing albums back' : 'Checking the shared folder'}</h4><div class="cd-line"><b>${esc(k.error || k.album || 'Waiting for copies to finish')}</b><span class="muted">album ${Math.min(k.done + 1, k.total)} of ${k.total}</span></div>
       <div class="bar"><div class="bar-fill" style="width:${(k.done + (k.percent || 0) / 100) / k.total * 100}%"></div></div>`;
     if (!m.enabled) return `<div class="cd-line"><span>${m.ready ? 'Copying to the shared folder is turned off.' : 'No shared folder yet. Enter it in the admin portal’s CDs tab.'}</span>${m.ready ? btn('copyon', 'Turn on', 'primary') : ''}</div>`;
     if (last.copy) return `<h4>Last copy</h4><div class="cd-line"><b>${esc(last.copy.album)}</b></div>` + tiles([['Speed', `${last.copy.mbps} MB/s`], ['Size', size(last.copy.mb)], ['Time', clock(last.copy.seconds)], ['Albums waiting', m.waiting]]);
@@ -111,7 +111,7 @@ const CDS = (() => {
     const st = list.map((x) => x.smb.state);
     const copy = !s.enabled || st.every((x) => x === 'done') ? '' : st.some((x) => x === 'error' || x === 'conflict') ? 'not copied' : 'waiting to copy';
     const note = list.map(badText).filter(Boolean).join(' · ') || copy;
-    return `<div class="cd-item">${art(coverOf(e))}<b>${esc(e.meta.album)}</b><span>${esc(e.meta.artist)}</span>${discText(list)}${note ? `<span class="warn">${esc(note)}</span>` : ''}</div>`;
+    return `<div class="cd-item">${art(coverOf(e))}<b>${esc(e.meta.album)}</b><span>${esc(e.meta.series ? `${e.meta.series} ${e.meta.number || ''}` : e.meta.artist)}</span>${discText(list)}${note ? `<span class="warn">${esc(note)}</span>` : ''}</div>`;
   }
 
   function footHtml() {

@@ -85,6 +85,16 @@ class Share:
                 got(len(chunk))
         return h.hexdigest()
 
+    def get(self, rel: str, dst: Path, got=lambda n: None) -> str:
+        """Fetch a file from the share; returns its SHA-256."""
+        h = hashlib.sha256()
+        with smbclient.open_file(self._path(rel), mode="rb") as i, dst.open("wb") as o:
+            while chunk := i.read(CHUNK):
+                h.update(chunk)
+                o.write(chunk)
+                got(len(chunk))
+        return h.hexdigest()
+
     def put(self, src: Path, rel: str, replace: bool, sent=lambda n: None) -> None:
         """Copy one file under a temporary name, check its size, then give it its real name."""
         size = src.stat().st_size

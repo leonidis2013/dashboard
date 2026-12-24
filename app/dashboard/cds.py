@@ -54,8 +54,24 @@ def safe(name: str, limit: int = 120) -> str:
     return s or "Untitled"
 
 
+def number_text(meta: dict) -> str:
+    """The number in the series, two digits wide so 2 sorts before 10."""
+    whole, dot, part = str(meta.get("number") or "").partition(".")
+    return f"{int(whole):02d}{dot}{part}" if whole.isdigit() else ""
+
+
 def folder_name(meta: dict) -> str:
-    return f"{safe(meta['artist'])}/{safe(meta['album'])}" + (f" ({meta['year']})" if meta["year"] else "")
+    """Artist/Album (Year), or Artist/Series/01 - Album (Year)."""
+    album = safe(meta["album"]) + (f" ({meta['year']})" if meta["year"] else "")
+    if meta.get("series"):
+        n = number_text(meta)
+        album = f"{safe(meta['series'])}/" + (f"{n} - " if n else "") + album
+    return f"{safe(meta['artist'])}/{album}"
+
+
+def story(meta: dict) -> tuple[str, str, str]:
+    """What the discs of one album have in common."""
+    return meta["artist"].casefold(), meta["album"].casefold(), meta["year"]
 
 
 def file_name(meta: dict, pos: int) -> str:
@@ -67,7 +83,7 @@ def file_name(meta: dict, pos: int) -> str:
 
 def blank_meta(count: int) -> dict:
     return {"artist": "Unknown Artist", "album": "Unknown Album " + time.strftime("%Y-%m-%d %H.%M"),
-            "year": "", "disc": 1, "discs": 1, "compilation": False, "mbid": "", "rgid": "",
+            "year": "", "series": "", "number": "", "disc": 1, "discs": 1, "compilation": False, "mbid": "", "rgid": "",
             "tracks": [{"title": f"Track {i}", "artist": "Unknown Artist"} for i in range(1, count + 1)]}
 
 
@@ -125,9 +141,17 @@ def clean_meta(raw: dict, count: int) -> dict:
     year = text(raw.get("year"))
     if year and not re.fullmatch(r"\d{4}", year):
         raise Problem("The year needs four digits")
+    series_name = text(raw.get("series"))
+    number = text(raw.get("number")).lstrip("#").strip()
+    if number and not re.fullmatch(r"\d{1,3}(\.\d)?", number):
+        raise Problem("The number in the series should be just a number, such as 3")
+    if number and not series_name:
+        raise Problem("Enter the name of the series too")
+    number = re.sub(r"^0+(?=\d)", "", number)
     disc = num(raw.get("disc"))
     ids = {k: raw[k] if re.fullmatch(r"[0-9a-f-]{36}", str(raw.get(k) or "")) else "" for k in ("mbid", "rgid")}
     return {"artist": artist, "album": text(raw.get("album"), "an album name"), "year": year,
+            "series": series_name, "number": number,
             "disc": disc, "discs": max(disc, num(raw.get("discs"))),
             "compilation": bool(raw.get("compilation")), **ids,
             "tracks": [{"title": text(t.get("title"), f"a name for track {i}"),
@@ -167,6 +191,9 @@ def write_tags(path: Path, meta: dict, pos: int, discid: str, cover: Path | None
             "DISCTOTAL": meta["discs"], "DATE": meta["year"], "COMPILATION": "1" if meta["compilation"] else "",
             "MUSICBRAINZ_ALBUMID": meta["mbid"], "MUSICBRAINZ_RELEASEGROUPID": meta["rgid"],
             "MUSICBRAINZ_DISCID": discid}
+    if meta.get("series"):  # SERIES is read by audiobook apps; ALBUMSORT puts the albums in order elsewhere
+        tags.update({"SERIES": meta["series"], "SERIES-PART": meta["number"], "GROUPING": meta["series"],
+                     "ALBUMSORT": " ".join(filter(None, (meta["series"], number_text(meta), meta["album"])))})
     _run(["metaflac", "--no-utf8-convert", "--remove-all-tags",
           *(f"--set-tag={k}={v}" for k, v in tags.items() if v not in ("", None)), str(path)])
     _run(["metaflac", "--remove", "--block-type=PICTURE", str(path)])
@@ -288,7 +315,7 @@ class Importer:
         if not left:
             return None
         return {"done": self.checks["done"], "total": self.checks["done"] + len(left), "error": self.checks["error"],
-                "free": any(e["todo"] == "free" for e in left), **(self.checking or {})}
+                "free": any(e["todo"] == "free" for e in left), "fetch": any(e["todo"] == "fetch" for e in left), **(self.checking or {})}
 
     @staticmethod
     def last_stats(lib: list[dict]) -> dict:
@@ -507,7 +534,7 @@ class Importer:
         """Which discs of this set haven't been imported yet (waiting ones count as here)."""
         with self.lock:
             have = {e["meta"]["disc"] for e in self.entries if e["id"] != skip and
-                    (e["meta"]["mbid"] == meta["mbid"] if meta["mbid"] else folder_name(e["meta"]) == folder_name(meta))}
+                    (e["meta"]["mbid"] == meta["mbid"] if meta["mbid"] else story(e["meta"]) == story(meta))}
         return [d for d in range(1, meta["discs"] + 1) if d not in have]
 
     def sets_started(self) -> dict[str, set[int]]:
@@ -529,9 +556,10 @@ class Importer:
             titles = {(e["meta"]["artist"].casefold(), e["meta"]["album"].casefold()) for e in others}
 
             def add(kind: str, e: dict, label: str, **change) -> None:
-                m = {k: e["meta"][k] for k in ("artist", "album", "year", "disc", "discs", "compilation", "mbid", "rgid")}
+                m = {k: e["meta"].get(k, "") for k in ("artist", "album", "year", "series", "number", "disc", "discs",
+                                                       "compilation", "mbid", "rgid")}
                 m.update(change)
-                key = f"{m['artist']}|{m['album']}|{m['disc']}".casefold()
+                key = f"{m['artist']}|{m['series']}|{m['number']}|{m['album']}|{m['disc']}".casefold()
                 if key not in seen:
                     seen.add(key)
                     out.append({"key": f"{kind}:{e['id']}", "kind": kind, "label": label, "meta": m})
@@ -543,6 +571,16 @@ class Importer:
                     left = [d for d in self.discs_left(m, mine) if d != m["disc"]]
                     if left:
                         add("set", e, f"Disc {left[0]} of {m['album']}", disc=left[0])
+            for e in recent:  # the next story of a series
+                m = e["meta"]
+                if m.get("series") and str(m.get("number", "")).isdigit():
+                    have = {str(o["meta"].get("number", "")) for o in others
+                            if o["meta"].get("series", "").casefold() == m["series"].casefold()}
+                    n = int(m["number"]) + 1
+                    while str(n) in have:
+                        n += 1
+                    add("next", e, f"Number {n} in {m['series']}", album=entry["meta"]["album"], year="", number=str(n),
+                        disc=1, discs=1, mbid="", rgid="")
             for e in recent:  # "… 1" is probably followed by "… 2"
                 m = e["meta"]
                 s = series(m["album"])
@@ -551,7 +589,7 @@ class Importer:
                     while n < 99 and (m["artist"].casefold(), counted(m["album"], s[0], n, s[2], s[3]).casefold()) in titles:
                         n += 1
                     title = counted(m["album"], s[0], n, s[2], s[3])
-                    add("series", e, title, album=title, year="", disc=1, discs=1, mbid="", rgid="")
+                    add("series", e, title, album=title, year="", series="", number="", disc=1, discs=1, mbid="", rgid="")
             for e in recent[:3]:  # or a second disc nobody mentioned yet
                 m = e["meta"]
                 if m["discs"] == 1:
@@ -575,7 +613,7 @@ class Importer:
         entry["meta"] = {**old, **new, "tracks": tracks}
         src = next((e for e in self.entries if e["id"] == pick["key"].split(":")[1]), None)
         self.drop_borrowed(entry)
-        if pick["kind"] != "series" and not entry["cover"] and src and src["cover"] and (COVERS / src["cover"]).exists():
+        if pick["kind"] in ("set", "more") and not entry["cover"] and src and src["cover"] and (COVERS / src["cover"]).exists():
             name = entry["id"] + Path(src["cover"]).suffix  # discs of a set share their cover
             shutil.copyfile(COVERS / src["cover"], COVERS / name)
             entry.update(cover=name, borrowed=True)
@@ -588,18 +626,18 @@ class Importer:
             entry["cover"] = ""
 
     def same_set(self, entry: dict, meta: dict) -> list[dict]:
-        name = folder_name(meta).casefold()
-        return [e for e in self.entries if e is not entry and folder_name(e["meta"]).casefold() == name
+        return [e for e in self.entries if e is not entry and story(e["meta"]) == story(meta)
                 and e["meta"]["disc"] != meta["disc"]]
 
     def match_totals(self, eid: str) -> None:
-        """When a set turns out to have more discs, bring the earlier ones in line (names and tags)."""
+        """Discs of one album share their disc count and series: bring the others in line."""
         with self.lock:
             entry = self.get(eid)
-            total = entry["meta"]["discs"]
-            behind = [e for e in self.same_set(entry, entry["meta"]) if e["meta"]["discs"] < total]
+            mine = entry["meta"]
+            want = {k: mine[k] for k in ("discs", "series", "number")}
+            behind = [e for e in self.same_set(entry, mine) if any(e["meta"].get(k, "") != v for k, v in want.items())]
             for e in behind:
-                meta = {**e["meta"], "discs": total}
+                meta = {**e["meta"], **want}
                 if e["status"] == "library" and e["local"]:
                     self.file_album(e["id"], meta)
                 elif e["status"] == "review":
@@ -646,12 +684,12 @@ class Importer:
                     tracks.append({"title": f"{word} {running}" if word and (body.get("all") or unnamed) else t["title"],
                                    "artist": artist if t["artist"] == old["artist"] else t["artist"]})
                 m = clean_meta({**old, "artist": artist, "album": body.get("album"), "year": body.get("year"),
+                                "series": body.get("series"), "number": body.get("number"),
                                 "disc": n, "discs": len(discs), "tracks": tracks}, len(e["seconds"]))
                 if len(mbids) > 1:  # IDs of different releases would make music apps split the set
                     m.update(mbid="", rgid="")
                 plans.append(m)
-            name = folder_name(plans[0]).casefold()
-            if any(e not in discs and folder_name(e["meta"]).casefold() == name for e in self.entries):
+            if any(e not in discs and story(e["meta"]) == story(plans[0]) for e in self.entries):
                 raise Problem(f"Another disc is already called “{plans[0]['album']}”. Pick that one too, or use another name")
             # One story, one cover: the first disc that has one.
             art = next((COVERS / e["cover"] for e in discs if e["cover"] and (COVERS / e["cover"]).exists()), None)
@@ -701,6 +739,10 @@ class Importer:
             # set is offered as a suggestion, but must not claim every unknown disc.
             before = self.entries[-1]["id"] if self.entries else ""
             likely = next((s for s in self.suggestions(entry) if s["key"] == f"set:{before}"), None)
+            ahead = next((s for s in self.suggestions(entry) if s["key"] == f"next:{before}"), None)
+            if not likely and ahead:  # the album before this one was in a series and is complete
+                self.apply_suggestion(entry, ahead)
+                entry["reason"] = reason = f"Probably number {ahead['meta']['number']} in {ahead['meta']['series']}. Enter its name"
             if likely:  # a set is under way: assume this is its next disc, and say so
                 self.apply_suggestion(entry, likely)
                 entry["reason"] = reason = f"Probably disc {likely['meta']['disc']} of this set. Check the names"
@@ -821,11 +863,12 @@ class Importer:
         d = MUSIC / folder
         for c in ("cover.jpg", "cover.png"):
             (d / c).unlink(missing_ok=True)
-        for p in (d, d.parent):
+        while d != MUSIC and MUSIC in d.parents:  # album, then series and artist, while they are empty
             try:
-                p.rmdir()
+                d.rmdir()
             except OSError:
                 break
+            d = d.parent
 
     # Things people press --------------------------------------------------------
     def command(self, what: str) -> None:
@@ -844,7 +887,8 @@ class Importer:
             count = len(entry["seconds"])
             if "candidate" in body:
                 try:
-                    pick = entry["candidates"][int(body["candidate"])]
+                    pick = {**entry["candidates"][int(body["candidate"])],
+                            **{k: entry["meta"].get(k, "") for k in ("series", "number")}}
                 except (IndexError, TypeError, ValueError) as e:
                     raise Problem("Pick one of the albums") from e
             elif "meta" in body:
@@ -852,6 +896,11 @@ class Importer:
             else:
                 pick = entry["meta"]
             meta = clean_meta(pick or {}, count)
+            away = [e for e in self.same_set(entry, meta) if e["status"] == "library" and not e["local"]
+                    and any(e["meta"].get(k, "") != meta[k] for k in ("series", "number"))]
+            if away:
+                raise Problem(f"Disc {away[0]['meta']['disc']} is only on the shared folder. Bring it back to the Pi first, "
+                              "so both discs get the same series")
             meta["discs"] = max([meta["discs"], *(e["meta"]["discs"] for e in self.same_set(entry, meta))])
             if entry.get("borrowed") and not self.same_set(entry, meta):
                 self.drop_borrowed(entry)
@@ -859,7 +908,7 @@ class Importer:
         if new_art and not body.get("keep_cover"):
             self.fetch_cover(entry, meta)
         self.file_album(eid, meta)
-        if meta["discs"] > 1:
+        if meta["discs"] > 1 or meta["series"]:
             self.match_totals(eid)
 
     def retry_lookup(self, eid: str) -> None:
@@ -950,21 +999,23 @@ class Importer:
         self.push()
         self.wake_copy.set()
 
-    def check(self, ids: list, free: bool) -> None:
-        """Queue albums to be compared with the shared folder; free = then delete the panel's copy."""
+    def check(self, ids: list, free: bool, fetch: bool = False) -> None:
+        """Queue albums to be compared with the shared folder; free = then delete the panel's copy;
+        fetch = bring them back to the panel instead."""
         with self.lock:
             if not self.smb["enabled"]:
                 raise Problem("Turn on copying to the shared folder first")
             picked = [e for e in self.entries if e["id"] in set(map(str, ids)) and e["status"] == "library"]
-            if free:
-                picked = [e for e in picked if e["local"]]
+            if free or fetch:
+                picked = [e for e in picked if e["local"] == free]
             if not picked:
-                raise Problem("Pick at least one album" if not free else "None of these are on the panel any more")
+                raise Problem("All of these are on the panel already" if fetch else "None of these are on the panel any more"
+                              if free else "Pick at least one album")
             if not self.check_state():
                 self.checks.update(done=0)
             self.checks.update(wait=0.0, error="")
             for e in picked:
-                e["todo"] = "free" if free else e.get("todo") or "check"
+                e["todo"] = "free" if free else "fetch" if fetch else e.get("todo") or "check"
                 e.pop("verified", None)
             self.save()
         self.wake_copy.set()
@@ -1021,17 +1072,61 @@ class Importer:
             entry["sums"] = sums
         return ""
 
+    def fetch_album(self, entry: dict) -> str:
+        """Bring an album back from the shared folder, so it can be edited. Returns what went wrong."""
+        from . import smbcopy
+        folder, names, sums = entry["folder"], list(entry["files"].values()), entry.get("sums") or {}
+        need = int((entry.get("stats") or {}).get("size_mb", 0) * 1e6) + 500_000_000
+        if shutil.disk_usage(MUSIC).free < need:
+            return "Not enough free space on the panel"
+        meter, shown = Meter(), [0.0]
+
+        def got(n: int) -> None:
+            meter.add(n)
+            now = time.monotonic()
+            if now - shown[0] >= 1:
+                shown[0] = now
+                self.checking = {**(self.checking or {}), "mbps": round(meter.rate / 1e6, 1)}
+                self.push()
+
+        tmp = WORK / f"back-{entry['id']}"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        try:
+            with smbcopy.Share(self.smb) as share:
+                for i, name in enumerate(names, 1):
+                    self.checking = {**(self.checking or {}), "file": i, "files": len(names)}
+                    self.push()
+                    if share.size(f"{folder}/{name}") is None:
+                        return f"{name} is missing from the shared folder"
+                    have = share.get(f"{folder}/{name}", tmp / name, got)
+                    if sums.get(name, have) != have or damaged(tmp / name):
+                        return f"{name} doesn't match the song that was imported"
+                    if self.stop.is_set() or not entry.get("todo"):
+                        return "Stopped"
+            with self.lock:
+                dest = MUSIC / folder
+                dest.mkdir(parents=True, exist_ok=True)
+                for name in names:
+                    (tmp / name).replace(dest / name)
+                if entry["cover"] and (COVERS / entry["cover"]).exists():
+                    shutil.copyfile(COVERS / entry["cover"], dest / f"cover{Path(entry['cover']).suffix}")
+                entry["local"] = True
+            return ""
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def check_album(self, entry: dict) -> None:
         from . import smbcopy
         with self.lock:
-            edit, free = entry.get("edit", 0), entry["todo"] == "free"
+            edit, free, fetch = entry.get("edit", 0), entry["todo"] == "free", entry["todo"] == "fetch"
             copied = entry["smb"]["state"] == "done"
             why = "" if copied else "Not on the shared folder yet" + (
                 f": {entry['smb']['error']}" if entry["smb"].get("error") else "")
         self.checking = {"album": entry["meta"]["album"]}
         if copied:
             try:
-                why = self.compare(entry)
+                why = self.fetch_album(entry) if fetch else self.compare(entry)
                 if why and free and "shared folder" in why:  # the panel's copy is fine: send it again, once
                     self.copy_album(entry, then_free=False)
                     self.copying = None

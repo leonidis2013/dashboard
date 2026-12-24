@@ -99,7 +99,7 @@
   @media (max-width: 860px) {
     .cd-edit { padding: 12px; }
     .cd-edit .grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    .cd-edit .grid label:nth-child(-n+2) { grid-column: 1 / -1; }
+    .cd-edit .grid label.wide { grid-column: 1 / -1; }
     .cd-edit input { font-size: 16px; } /* smaller text makes iPhones zoom in */
     .cd-edit .track input:last-child { grid-column: 2 / -1; }
     .cd-edit div.track { grid-template-columns: 26px minmax(0, 1fr); }
@@ -285,12 +285,12 @@
         <div class="row" style="margin-top:12px"><button class="btn" id="smb-test">Test</button><button class="btn" id="smb-retry">Try failed copies now</button><button class="btn" id="smb-all">Copy everything again</button></div>
         <p id="smb-result" class="result" role="status" hidden></p>
         <p class="hint" id="smb-msg"></p>
-        <p class="hint">If the server is off, albums wait here and copy when it’s back. Without a copy on the panel, albums can’t be renamed from here.</p>
+        <p class="hint">If the server is off, albums wait here and copy when it’s back. To rename or group an album that’s only on the shared folder, bring it back to the Pi first (tick it under Imported).</p>
       </div>
     </div>
     <div class="card"><div class="row" style="justify-content:space-between"><h2>Imported <span id="cd-count" class="muted" style="font-weight:400"></span></h2><input id="cd-filter" placeholder="Find an album…"></div>
       <div id="cd-tools" class="cd-tools"><label class="check"><input type="checkbox" id="cd-all"> <span id="cd-all-text">Select all</span></label>
-        <div class="row"><button class="btn" id="cd-check" disabled>Check</button><button class="btn danger" id="cd-free" disabled>Check, then delete from the Pi</button></div></div>
+        <div class="row"><button class="btn" id="cd-check" disabled>Check</button><button class="btn" id="cd-fetch" hidden>Bring back to the Pi</button><button class="btn danger" id="cd-free" disabled>Check, then delete from the Pi</button></div></div>
       <div class="cd-prog" id="cd-check-prog" hidden><div class="row"><b></b><button class="btn small" id="cd-check-stop">Stop</button></div><div class="cd-bar"><i></i></div><small></small></div>
       <div id="cd-lib"></div></div>
   </section>

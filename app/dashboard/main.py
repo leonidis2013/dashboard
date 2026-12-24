@@ -257,7 +257,8 @@ def cds_delete(eid: str):
 @app.post("/api/cds/check", dependencies=[admin])
 def cds_check(body: dict):
     ids = body.get("ids")
-    return _cd(cds.importer.check, ids if isinstance(ids, list) else [], bool(body.get("free")))
+    return _cd(cds.importer.check, ids if isinstance(ids, list) else [], bool(body.get("free")),
+               bool(body.get("fetch")))
 
 
 @app.post("/api/cds/check/stop", dependencies=[admin])
