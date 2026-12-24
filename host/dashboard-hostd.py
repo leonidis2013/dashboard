@@ -191,6 +191,10 @@ JOBS = {
 }
 REBOOT_PKGS = ("raspberrypi-kernel", "linux-image", "raspi-firmware", "raspberrypi-bootloader",
                "rpi-eeprom", "libc6", "systemd", "firmware-", "linux-firmware")
+# What the kiosk is running from: the browser, its compositor and the graphics libraries.
+KIOSK_PKGS = ("chromium", "rpi-chromium", "cage", "libwlroots", "mesa-", "libgl1-mesa", "libglx-mesa",
+              "libegl-mesa", "libgbm", "libdrm", "libwayland")
+KIOSK_UNIT = "dashboard-kiosk.service"
 APT_ENV = {"DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_MODE": "a"}
 
 
@@ -430,8 +434,23 @@ def job_os_update(job, args):
     job.run(["apt-get", "update"], env=APT_ENV)
     pkgs = _upgradable()
     job.step(1)
-    job.run(["apt-get", "-y", "-o", "Dpkg::Options::=--force-confdef",
-             "-o", "Dpkg::Options::=--force-confold", "full-upgrade"], env=APT_ENV)
+    upgrade = ["apt-get", "-y", "-o", "Dpkg::Options::=--force-confdef",
+               "-o", "Dpkg::Options::=--force-confold", "full-upgrade"]
+    # Replacing Chromium's files while it runs can leave the panel on a white screen, so the
+    # kiosk is closed for that part. Downloading first keeps the time without a picture short.
+    closed = False
+    if any(p.startswith(KIOSK_PKGS) for p in pkgs):
+        job.run(upgrade + ["--download-only"], env=APT_ENV)
+        if subprocess.run(["systemctl", "is-active", "--quiet", KIOSK_UNIT]).returncode == 0:
+            job.log("Closing the dashboard on the panel while its browser is updated")
+            closed = True
+    try:
+        if closed:
+            job.run(["systemctl", "stop", KIOSK_UNIT])
+        job.run(upgrade, env=APT_ENV)
+    finally:  # also when the update fails: never leave the panel without a picture
+        if closed:
+            job.run(["systemctl", "start", KIOSK_UNIT], check=False)
     job.step(2)
     job.run(["apt-get", "-y", "autoremove", "--purge"], env=APT_ENV, check=False)
     job.run(["apt-get", "clean"], check=False)
@@ -454,8 +473,8 @@ def job_os_update(job, args):
     if reboot:
         # /run is cleared by the next reboot, so this flag can never outlive it.
         open(REBOOT_MARK, "w").close()
-    else:  # new Chromium etc. takes effect without a full reboot
-        job.run(["systemctl", "restart", "dashboard-kiosk.service"], check=False)
+    elif not closed:  # updated libraries take effect without a full reboot
+        job.run(["systemctl", "restart", KIOSK_UNIT], check=False)
     job.finish(done + (" — reboot needed" if reboot else ""), count=len(pkgs), reboot_required=reboot)
 
 

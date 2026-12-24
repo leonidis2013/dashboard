@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.13.2**
+**Version 1.13.3**
 
 ## What you get
 
@@ -156,7 +156,7 @@ Settings live in the Docker named volume `dashboard-data`, and imported CDs in `
 Everything is in the portal's **Updates** tab:
 
 - **Dashboard app:** *Check for updates* lists what's new on GitHub. *Update now* downloads it, rebuilds, restarts, updates the system files if they changed, and **the panel refreshes itself**. *Reinstall* rebuilds even if nothing changed.
-- **Operating system:** *Check for updates* lists the packages. *Install updates* runs a full Raspberry Pi OS upgrade (including Chromium and Docker) and refreshes the app's base image. If *Reboot automatically* is ticked, it reboots only when the update needs it.
+- **Operating system:** *Check for updates* lists the packages. *Install updates* runs a full Raspberry Pi OS upgrade (including Chromium and Docker) and refreshes the app's base image. When the browser or its graphics libraries are updated, the panel goes blank for a few minutes while they are replaced, then the dashboard comes back. If *Reboot automatically* is ticked, it reboots only when the update needs it.
 
 Progress shows step by step with a live log. Updates run in their own background job, so closing the browser doesn't stop them. Logs are kept in `/var/log/dashboard-*.log`.
 
