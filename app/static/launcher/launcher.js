@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 function setHTML(el, html) { if (el.__html !== html) { el.__html = html; el.innerHTML = html; } }
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 let cfg = null;
-let state = { page: 'home', screen_on: true, printer: {}, ha: {}, health: {} };
+let state = { page: 'home', screen_on: true, printer: {}, ha: {}, health: {}, cds: {} };
 let ws = null;
 let loadedVersion = null; // the app version this page was loaded from
 const frames = {}; // app id -> { view, iframe, url }
@@ -25,7 +25,8 @@ async function loadConfig() {
 }
 
 function allPages() {
-  return [{ id: 'home', name: 'Home', icon: 'home' }, ...cfg.apps];
+  return [{ id: 'home', name: 'Home', icon: 'home' }, ...cfg.apps,
+    ...(cfg.cds?.enabled ? [{ id: 'cds', name: 'CDs', icon: 'disc' }] : [])];
 }
 
 
@@ -123,7 +124,9 @@ function show(page, fromUser) {
 
   $('view-home').classList.toggle('active', page === 'home');
   $('view-settings').classList.toggle('active', page === 'settings');
+  $('view-cds').classList.toggle('active', page === 'cds');
   if (page === 'settings' && window.SETTINGS) SETTINGS.onShow();
+  if (page === 'cds' && window.CDS) CDS.onShow();
   for (const app of cfg.apps) {
     if (app.id === page) ensureFrame(app);
     const f = frames[app.id];
@@ -154,7 +157,7 @@ function markHealth() {
   document.querySelectorAll('.app-btn').forEach((b) => {
     const id = b.dataset.page;
     const app = cfg && cfg.apps.find((a) => a.id === id);
-    const down = !!app && state.health[id] === false;
+    const down = id === 'cds' ? !state.cds?.drive?.connected : !!app && state.health[id] === false;
     b.classList.toggle('down', down);
     b.title = down ? 'Not available' : '';
   });
@@ -332,6 +335,7 @@ function applyKey(key, value) {
   if (key === 'ha') renderTiles();
   if (key === 'weather') renderWeather();
   if (key === 'health') markHealth();
+  if (key === 'cds') { markHealth(); if (window.CDS) CDS.update(); }
   if (key === 'screen_on') renderBlank();
   if (key === 'saver' && window.SAVER) SAVER.set(!!value);
 }

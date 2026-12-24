@@ -1,0 +1,182 @@
+// Admin portal: CDs tab. Fix names, choose covers, and see what's been copied.
+'use strict';
+
+const CDS = (() => {
+  let entries = [], st = {}, timer = null, rev = -1;
+  let edit = null; // { id, meta, results, keep }: the album being edited, kept apart from refreshes
+  const open = () => $('tab-cds').classList.contains('active');
+  const cover = (e) => (e.cover ? `<img class="cover" src="/api/cds/entry/${e.id}/cover?r=${rev}" alt="">` : '<span class="cover"></span>');
+
+  async function act(path, body = {}, done = '') {
+    try {
+      const r = await post('/api/cds/' + path, body);
+      if (!r.ok) { toast(r.error || 'Failed', true); return null; }
+      if (done) toast(done);
+      await refresh();
+      return r;
+    } catch (e) { toast(e.message, true); return null; }
+  }
+
+  function badText(e) {
+    return Object.entries(e.bad || {}).map(([n, why]) => `Track ${n}: ${why}`).join(' · ');
+  }
+
+  function driveText(d) {
+    if (!st.drive?.connected) return 'No CD drive connected';
+    const name = d.album ? `<b>${esc(d.album)}</b> · ${esc(d.artist)}` : '';
+    return {
+      reading: 'Reading the disc…',
+      ripping: `${name || 'Importing'} <span class="muted">· track ${d.track} of ${d.tracks} · ${d.percent || 0}%</span>`,
+      finishing: `${name || 'Importing'} <span class="muted">· finishing…</span>`,
+      done: `${name} · imported`, review: `${name || 'Imported'} · ${esc(d.message || '')}`,
+      known: `${name} · already imported`, ready: `Music CD, ${d.tracks} tracks`,
+      cancelled: 'Import cancelled', notaudio: esc(d.message || ''), error: `<span class="warn">${esc(d.message || '')}</span>`,
+    }[d.state] || `Ready. Insert a CD. <span class="muted">${esc(st.drive.model || '')}</span>`;
+  }
+
+  function row(e) {
+    const s = st.smb || {};
+    const copy = !s.enabled ? '' : { done: 'on the shared folder', pending: 'waiting to copy', error: `<span class="warn">not copied: ${esc(e.smb.error)}</span>`,
+      conflict: `<span class="warn">${esc(e.smb.error)}</span>` }[e.smb.state] || '';
+    const bad = badText(e);
+    const parts = [esc(e.meta.artist), e.meta.year, `${e.count} tracks`, e.status === 'review' ? `<span class="warn">${esc(e.reason)}</span>` : copy,
+      bad && `<span class="warn">${esc(bad)}</span>`].filter(Boolean).join(' · ');
+    return `<div class="cd-row" data-id="${e.id}">${cover(e)}<div class="t"><b>${esc(e.meta.album)}</b>${e.meta.discs > 1 ? ` <span class="muted">disc ${e.meta.disc}</span>` : ''}<div>${parts}</div></div>
+      ${e.smb.state === 'conflict' ? '<button class="btn small" data-a="replace">Replace it</button>' : ''}
+      ${e.local ? `<button class="btn small ${e.status === 'review' ? 'primary' : ''}" data-a="edit">${e.status === 'review' ? 'Fix' : 'Edit'}</button>` : ''}
+      <button class="btn small danger" data-a="delete">✕</button></div><div class="slot" data-slot="${e.id}"></div>`;
+  }
+
+  function render() {
+    const d = st.disc || {};
+    $('cd-now').innerHTML = driveText(d);
+    const busy = d.state === 'ripping';
+    const b = [];
+    if (busy) b.push(['cancel', 'Cancel']);
+    if (['ready', 'known', 'cancelled', 'error'].includes(d.state)) b.push(['start', d.state === 'known' ? 'Import again' : 'Import']);
+    if (st.drive?.connected && !busy && d.state !== 'finishing' && d.state !== 'reading') b.push(['eject', 'Eject']);
+    $('cd-btns').innerHTML = b.map(([a, l]) => `<button class="btn small" data-drive="${a}">${l}</button>`).join('');
+    $('cd-bar').hidden = !busy;
+    $('cd-bar').firstElementChild.style.width = (d.percent || 0) + '%';
+
+    const s = st.smb || {};
+    $('smb-msg').innerHTML = !s.enabled ? '' : s.copying ? `Copying “${esc(s.copying.album)}”, file ${s.copying.file} of ${s.copying.files}`
+      : s.failed ? `<b style="color:var(--warn)">${esc(s.error)}</b>` : s.waiting ? `${s.waiting} waiting to copy` : st.albums ? 'Everything is copied ✓' : '';
+    if (rev === st.rev) return;
+    rev = st.rev;
+    const find = $('cd-filter').value.trim().toLowerCase();
+    const review = entries.filter((e) => e.status === 'review');
+    const lib = entries.filter((e) => e.status === 'library' && (!find || `${e.meta.artist} ${e.meta.album}`.toLowerCase().includes(find)));
+    // Rows are rebuilt around the open editor, so nothing being typed is lost.
+    const panel = document.getElementById('cd-editor');
+    const focus = panel && panel.contains(document.activeElement) ? document.activeElement : null;
+    const pos = focus?.selectionStart;
+    if (panel) panel.remove();
+    $('cd-review-card').hidden = !review.length;
+    $('cd-review').innerHTML = review.map(row).join('');
+    $('cd-lib').innerHTML = lib.map(row).join('') || `<p class="muted">${find ? 'No match' : 'Nothing imported yet'}</p>`;
+    $('cd-count').textContent = `${st.albums} albums · ${((st.free_mb || 0) / 1000).toFixed(1)} GB free on the panel`;
+    if (edit) {
+      const slot = document.querySelector(`[data-slot="${edit.id}"]`);
+      if (slot && panel) { slot.appendChild(panel); if (focus) { focus.focus(); try { focus.setSelectionRange(pos, pos); } catch { /* not a text field */ } } }
+      else if (!entries.some((e) => e.id === edit.id)) edit = null;
+    }
+  }
+
+  // ------------------------------------------------------------ editor
+  function readForm() {
+    const p = document.getElementById('cd-editor'), m = edit.meta;
+    p.querySelectorAll('[data-m]').forEach((i) => (m[i.dataset.m] = i.type === 'checkbox' ? i.checked : i.value));
+    p.querySelectorAll('[data-t]').forEach((i) => (m.tracks[+i.dataset.t][i.dataset.f] = i.value));
+  }
+
+  function drawEditor() {
+    const e = entries.find((x) => x.id === edit.id), m = edit.meta;
+    let p = document.getElementById('cd-editor');
+    if (!p) { p = document.createElement('div'); p.id = 'cd-editor'; p.className = 'cd-edit'; }
+    const field = (k, label, extra = '') => `<label>${label} <input data-m="${k}" value="${esc(m[k])}" ${extra}></label>`;
+    p.innerHTML = `
+      <div><div class="row"><input id="cd-q" style="flex:1" placeholder="Search: artist and album, or the barcode number" value="${esc(edit.q || '')}"><button class="btn" data-a="search">Search</button></div>
+        <div class="row" style="margin-top:8px">${edit.results.map((c, i) => `<button class="cd-pick ${c.mbid && c.mbid === m.mbid ? 'on' : ''}" data-a="use" data-i="${i}">${esc(c.album)}
+          <small>${esc([c.artist, c.year, c.country, c.discs > 1 ? `disc ${c.disc} of ${c.discs}` : ''].filter(Boolean).join(' · '))}</small></button>`).join('')}${edit.msg ? `<span class="muted">${esc(edit.msg)}</span>` : ''}</div></div>
+      <div class="grid">${field('artist', 'Album artist')}${field('album', 'Album')}${field('year', 'Year', 'inputmode="numeric" maxlength="4"')}
+        ${field('disc', 'Disc', 'type="number" min="1"')}${field('discs', 'Discs in set', 'type="number" min="1"')}</div>
+      <label class="check"><input type="checkbox" data-m="compilation" ${m.compilation ? 'checked' : ''}> Compilation (various artists)</label>
+      <div>${m.tracks.map((t, i) => `<div class="track"><span class="muted">${i + 1}</span><input data-t="${i}" data-f="title" value="${esc(t.title)}" aria-label="Track ${i + 1} title"><input data-t="${i}" data-f="artist" value="${esc(t.artist)}" aria-label="Track ${i + 1} artist"></div>`).join('')}</div>
+      <div class="row"><button class="btn primary" data-a="save">${e?.status === 'review' ? 'Save to library' : 'Save'}</button>
+        <label class="btn" style="flex-direction:row;color:var(--text)">Choose cover… <input type="file" id="cd-cover" accept="image/jpeg,image/png" hidden></label>
+        <button class="btn" data-a="close">Close</button></div>`;
+    document.querySelector(`[data-slot="${edit.id}"]`)?.appendChild(p);
+  }
+
+  function openEditor(e) {
+    document.getElementById('cd-editor')?.remove();
+    const guess = /^Unknown/.test(e.meta.album) ? '' : `${e.meta.artist} ${e.meta.album}`;
+    edit = { id: e.id, meta: structuredClone(e.meta), results: structuredClone(e.candidates || []), q: guess, msg: '' };
+    drawEditor();
+  }
+  function closeEditor() { document.getElementById('cd-editor')?.remove(); edit = null; }
+
+  $('tab-cds').addEventListener('click', async (ev) => {
+    const dr = ev.target.closest('[data-drive]');
+    if (dr) { act('drive/' + dr.dataset.drive); return; }
+    const b = ev.target.closest('[data-a]');
+    if (!b) return;
+    const a = b.dataset.a, id = b.closest('[data-id]')?.dataset.id, e = entries.find((x) => x.id === id);
+    if (a === 'edit') { if (edit?.id === id) closeEditor(); else openEditor(e); return; }
+    if (a === 'delete') {
+      const where = st.smb?.enabled && e.smb.state === 'done' ? ' The copy on the shared folder stays.' : ' This is the only copy.';
+      if (confirm(`Remove “${e.meta.album}” from the panel?${where}`)) act(`entry/${id}/delete`, {}, 'Removed');
+      return;
+    }
+    if (a === 'replace') { if (confirm('Replace the files that are already in the shared folder?')) act('copy', { replace: id }); return; }
+    if (!edit) return;
+    if (a === 'close') { closeEditor(); return; }
+    readForm();
+    if (a === 'use') { edit.meta = structuredClone(edit.results[+b.dataset.i]); drawEditor(); return; }
+    b.disabled = true;
+    if (a === 'search') {
+      edit.q = $('cd-q').value;
+      const cur = edit, r = await act(`entry/${edit.id}/search`, { text: edit.q });
+      if (edit !== cur || !document.getElementById('cd-editor')) return;
+      readForm();
+      if (r) { edit.results = r.result; edit.msg = r.result.length ? '' : 'Nothing found with this number of tracks'; }
+      drawEditor();
+    } else if (a === 'save') {
+      const cur = edit;
+      const r = await act(`entry/${edit.id}/save`, { meta: edit.meta }, 'Saved');
+      if (r && edit === cur) closeEditor();
+    }
+    b.disabled = false;
+  });
+  $('tab-cds').addEventListener('keydown', (ev) => { if (ev.target.id === 'cd-q' && ev.key === 'Enter') ev.target.nextElementSibling.click(); });
+  $('tab-cds').addEventListener('change', async (ev) => {
+    if (ev.target.id !== 'cd-cover' || !ev.target.files[0]) return;
+    try {
+      const r = await api(`/api/cds/entry/${edit.id}/cover`, { method: 'PUT', body: ev.target.files[0] });
+      toast(r.ok ? 'Cover saved' : r.error, !r.ok);
+    } catch (e) { toast(e.message, true); }
+    refresh();
+  });
+  $('cd-filter').addEventListener('input', () => { rev = -1; render(); });
+
+  $('smb-test').onclick = async () => {
+    if (dirty) { $('smb-msg').textContent = 'Save first, then test.'; return; }
+    $('smb-msg').textContent = 'Testing…';
+    try { const r = await post('/api/test/smb'); toast(r.ok ? 'Connected, and files can be written ✓' : r.error, !r.ok); } catch (e) { toast(e.message, true); }
+    render();
+  };
+  $('smb-retry').onclick = () => act('copy', {}, 'Trying again');
+  $('smb-all').onclick = () => confirm('Copy every album that is on the panel to the shared folder again?') && act('copy', { everything: true }, 'Copying');
+
+  async function refresh() {
+    clearTimeout(timer);
+    if (!open()) return;
+    try { const r = await api('/api/cds'); st = r.state; entries = r.entries; render(); } catch { /* restarting */ }
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 2000);
+  }
+  $('tabs').addEventListener('click', (e) => { if (e.target.closest('button')?.dataset.tab === 'cds') refresh(); });
+  return { refresh };
+})();
+window.CDS = CDS;

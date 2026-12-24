@@ -82,6 +82,20 @@
     .health .btn { min-height: 40px; }
     code { word-break: break-all; }
   }
+  .cd-bar { height: 10px; background: var(--panel-2); border-radius: 6px; overflow: hidden; margin-top: 12px; }
+  .cd-bar i { display: block; height: 100%; background: var(--accent); }
+  .cd-row { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .cd-row:last-child { border-bottom: 0; }
+  .cd-row .cover { width: 52px; height: 52px; border-radius: 6px; background: var(--bg); object-fit: cover; flex: none; }
+  .cd-row .t { flex: 1; min-width: 0; } .cd-row .t div { color: var(--muted); font-size: 13px; }
+  .cd-row .warn, .cd-now .warn { color: var(--warn); }
+  .cd-edit { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 4px 0 12px; display: grid; gap: 14px; }
+  .cd-edit .grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .cd-edit input { background: var(--panel); }
+  .cd-edit .track { display: grid; grid-template-columns: 26px 1fr 1fr; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .cd-pick { text-align: left; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+  .cd-pick.on { border-color: var(--accent); }
+  .cd-pick small { color: var(--muted); display: block; }
   .login { max-width: 360px; margin: 12vh auto; }
   .login input { width: 100%; margin: 6px 0 12px; }
   code { font-family: var(--mono); font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 5px; }
@@ -107,6 +121,7 @@
     <button data-tab="remote">Remote</button>
     <button data-tab="apps">Apps</button>
     <button data-tab="tiles">Home tiles</button>
+    <button data-tab="cds">CDs</button>
     <button data-tab="display">Display</button>
     <button data-tab="integrations">Integrations</button>
     <button data-tab="updates">Updates</button>
@@ -190,6 +205,35 @@
       <div class="row" style="margin-top:10px"><button class="btn" id="add-tile">Add tile</button></div>
       <p class="hint">Sensor tiles show a value; toggle tiles switch the entity on/off when tapped. Needs Home Assistant set up under Integrations.</p>
     </div>
+  </section>
+
+  <section class="tab" id="tab-cds">
+    <div class="card">
+      <h2>CD drive</h2>
+      <div class="row" style="justify-content:space-between"><div id="cd-now" style="flex:1;min-width:220px"></div><div class="row" id="cd-btns"></div></div>
+      <div id="cd-bar" class="cd-bar" hidden><i></i></div>
+    </div>
+    <div class="card" id="cd-review-card" hidden><h2>Needs a look</h2><div id="cd-review"></div></div>
+    <div class="grid">
+      <div class="card">
+        <h2>Import</h2>
+        <label class="check"><input type="checkbox" data-k="cds.enabled"> CD import on this panel</label>
+        <label class="check" style="margin-top:10px"><input type="checkbox" data-k="cds.auto_import"> Start by itself when a disc goes in</label>
+        <label class="check" style="margin-top:10px"><input type="checkbox" data-k="cds.eject"> Eject when finished</label>
+        <label style="margin-top:12px">Prefer albums released in (country code) <input data-k="cds.country" maxlength="2" placeholder="US"></label>
+        <p class="hint">Songs are saved as FLAC, with no loss of quality. Names and covers come from MusicBrainz and the Cover Art Archive.</p>
+      </div>
+      <div class="card">
+        <h2>Shared folder (SMB)</h2>
+        <label class="check"><input type="checkbox" data-k="smb.enabled"> Copy finished albums to a shared folder</label>
+        <label style="margin-top:12px">Folder <input data-k="smb.address" placeholder="\\nas\music\CDs" autocomplete="off" spellcheck="false"></label>
+        <label class="check" style="margin-top:12px"><input type="checkbox" data-k="smb.keep_local"> Keep a copy on the panel too</label>
+        <div class="row" style="margin-top:12px"><button class="btn" id="smb-test">Test</button><button class="btn" id="smb-retry">Try failed copies now</button><button class="btn" id="smb-all">Copy everything again</button></div>
+        <p class="hint" id="smb-msg"></p>
+        <p class="hint">The username and password are under <b>Passwords</b>. If the server is off, albums wait here and copy when it’s back. Without a copy on the panel, albums can’t be renamed from here.</p>
+      </div>
+    </div>
+    <div class="card"><div class="row" style="justify-content:space-between"><h2>Imported <span id="cd-count" class="muted" style="font-weight:400"></span></h2><input id="cd-filter" placeholder="Find an album…"></div><div id="cd-lib"></div></div>
   </section>
 
   <section class="tab" id="tab-display">
@@ -326,6 +370,13 @@
           <label>Password <input type="password" data-k="mqtt.password" autocomplete="new-password"></label>
         </div>
       </div>
+      <div class="card">
+        <h2>Shared folder for CDs</h2>
+        <div class="grid">
+          <label>Username <input data-k="smb.username" autocomplete="off"></label>
+          <label>Password <input type="password" data-k="smb.password" autocomplete="new-password"></label>
+        </div>
+      </div>
     </div>
     <p class="hint">Saved passwords and tokens are never shown again — leave the dots to keep the current one.</p>
   </section>
@@ -349,5 +400,6 @@
 
 <script src="/static/icons.js"></script>
 <script src="/static/admin/admin.js"></script>
+<script src="/static/admin/cds.js"></script>
 </body>
 </html>

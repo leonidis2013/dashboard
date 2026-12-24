@@ -3,3 +3,4 @@ uvicorn[standard]==0.32.*
 httpx==0.27.*
 paho-mqtt==2.1.*
 websockets==13.*
+smbprotocol==1.15.*

@@ -81,6 +81,7 @@ async function start() {
   refreshStatus();
   shot();
   setInterval(refreshStatus, 5000);
+  if (window.CDS) CDS.refresh();
 }
 
 function render() {
@@ -294,7 +295,7 @@ function renderTiles() {
 $('add-tile').onclick = () => { cfg.tiles.push({ entity_id: '', label: '', type: 'sensor' }); renderTiles(); setDirty(); };
 
 function renderPageSelects() {
-  const opts = [{ id: 'home', name: 'Home' }, ...cfg.apps]
+  const opts = [{ id: 'home', name: 'Home' }, ...(cfg.cds.enabled ? [{ id: 'cds', name: 'CDs' }] : []), ...cfg.apps]
     .map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.id)})</option>`).join('');
   $('home-page-sel').innerHTML = opts; $('home-page-sel').value = cfg.display.home_page;
   const cur = $('go-page').value; $('go-page').innerHTML = opts; if (cur) $('go-page').value = cur;

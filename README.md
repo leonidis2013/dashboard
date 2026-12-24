@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.12.1**
+**Version 1.13.0**
 
 ## What you get
 
@@ -22,6 +22,7 @@ A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail
   - The first touch only closes it. You can also start it from Settings → *Screen saver*.
   - Lettering is IBM Plex, bundled when the image is built, the same as EngBook.
 - **Home screen.** It shows a large clock and date, the current weather and a 6-day forecast (from Home Assistant's weather entity, or Open-Meteo for a location you enter), and a printer card only while the printer is connected. Tap the card to open the printer's web UI. Home Assistant tiles appear underneath if you add any.
+- **CD import.** Plug in a USB CD drive, put a disc in, and it imports by itself. See *Importing CDs*.
 - **Idle behavior.** After a set time with no touches the panel goes back to the home page, then turns the screen off. It can also turn off overnight. Any touch wakes it, and that first touch only wakes the screen; it never presses a button.
 - **Pop-up alerts.** Send them from Home Assistant (e.g. "Print finished").
 - **Per-app health** in the Apps tab: online/offline, HTTP status, response time, and a warning when a site refuses to be shown inside the panel (X-Frame-Options / CSP). "Test now" checks a URL before you save it.
@@ -103,6 +104,22 @@ data:
 ```
 To switch the panel to a page, select an option on the *Page* entity, or publish the app id to `dashboard/panel1/page/set`.
 
+## Importing CDs
+
+Plug a USB CD drive into the Pi and open **CDs** on the rail. Put a disc in and the panel:
+
+1. looks up the artist, album, track names and cover (MusicBrainz and the Cover Art Archive)
+2. saves the songs as FLAC, re-reading scratched spots and telling you about any it couldn't fix
+3. files them as `Artist/Album (Year)/01 - Title.flac` with `cover.jpg`, and tags every file
+4. ejects the disc and says it's ready for the next one
+5. copies the album to your shared folder
+
+- **Needs a look.** Discs that aren't recognized, match more than one album, or have unreadable tracks wait there. The rip is kept, so you can go on with other discs. Tap the right album on the panel, or use the portal's **CDs** tab to search by name or barcode, type names or choose a cover picture.
+- **Shared folder (SMB).** In the portal's **CDs** tab, enter the folder as `\\server\share\folder`. Its login goes on the **Passwords** tab. Save, then press **Test**. If the server is off, albums wait and copy when it's back. Files that were already in the folder are never replaced without asking.
+- **Space.** An album is about 300-400 MB. Turn off *Keep a copy on the panel too* to free the space once an album has been copied.
+- **Backup.** The portal's backup file holds settings only, not music.
+- **Drive power.** Slim USB drives draw a lot when they spin up. Use the official 27 W supply, or a powered USB hub. Keep the drive off the printer's table: vibration causes read errors.
+
 ## How it fits together
 
 ```
@@ -112,8 +129,9 @@ To switch the panel to a page, select an option on the *Page* entity, or publish
  ├─ dashboard-hostd  (systemd, root, stdlib Python)
  │    touch idle timer · screen on/off · reboot · restart kiosk · git pull + rebuild
  │    unix socket /run/dashboard/host.sock
- └─ docker: dashboard  (host network, named volume dashboard-data)
+ └─ docker: dashboard  (host network, named volumes dashboard-data and dashboard-music)
       FastAPI: launcher · admin portal · websocket to the screen
+      CD import: cdparanoia · FLAC · MusicBrainz · SMB copy
       Moonraker poller · HA poller · app health checks · MQTT bridge · screenshots
 ```
 
@@ -123,7 +141,7 @@ To switch the panel to a page, select an option on the *Page* entity, or publish
 
 ## Storage
 
-Settings live in the Docker named volume `dashboard-data`. **Don't turn on the read-only overlay filesystem** in `raspi-config`: Docker keeps its volumes on the root filesystem, so the overlay would wipe your settings at every reboot. Use an NVMe/SSD or a high-endurance card, and keep a backup from the portal.
+Settings live in the Docker named volume `dashboard-data`, and imported CDs in `dashboard-music`. **Don't turn on the read-only overlay filesystem** in `raspi-config`: Docker keeps its volumes on the root filesystem, so the overlay would wipe your settings at every reboot. Use an NVMe/SSD or a high-endurance card, and keep a backup from the portal.
 
 ## Screen notes
 
@@ -157,6 +175,8 @@ cd /opt/dashboard && sudo git fetch origin main && sudo git checkout -f -B main 
 | HA page blank in the panel | `use_x_frame_options: false` missing |
 | Taps land in the wrong place | rotation/output setting under Display |
 | Screen won't turn off | custom DDC command (see Screen notes) |
+| CDs icon stays gray | the USB drive isn't seen: check `ls /sys/block` for `sr0`, and its power |
+| CD drive drops out while importing | not enough USB power; use a powered hub |
 | Klipper "Timer too close" | make sure the panel is **not** running on the Voron's own Pi |
 
 ## License

@@ -32,7 +32,8 @@ class Bridge:
             asyncio.run_coroutine_threadsafe(coro, loop)
 
     def page_options(self) -> list[str]:
-        return ["home", "settings"] + [a["id"] for a in config.data["apps"]]
+        return ["home", "settings"] + (["cds"] if config.data["cds"]["enabled"] else []) \
+            + [a["id"] for a in config.data["apps"]]
 
     # lifecycle -----------------------------------------------------------
     def restart(self) -> None:

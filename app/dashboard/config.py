@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 DATA_DIR = Path(os.environ.get("DASHBOARD_DATA", "/data"))
 CONFIG_FILE = DATA_DIR / "config.json"
-SECRET_KEYS = {("homeassistant", "token"), ("mqtt", "password")}
+SECRET_KEYS = {("homeassistant", "token"), ("mqtt", "password"), ("smb", "password")}
+RESERVED_PAGES = {"home", "settings", "cds"}  # built-in pages; apps can't use these ids
 MASK = "********"
 
 DEFAULTS: dict = {
@@ -55,6 +56,9 @@ DEFAULTS: dict = {
                 "latitude": "", "longitude": "", "units": "F"},
     "mqtt": {"enabled": False, "host": "homeassistant.local", "port": 1883,
              "username": "", "password": "", "discovery_prefix": "homeassistant"},
+    # CD import: rip discs in a USB CD drive, and copy finished albums to a shared folder.
+    "cds": {"enabled": True, "auto_import": True, "eject": True, "country": "US"},
+    "smb": {"enabled": False, "address": "", "username": "", "password": "", "keep_local": True},
     "updates": {"repo": "leonidis2013/dashboard", "branch": "main"},
 }
 
@@ -154,6 +158,7 @@ class Config:
             "panel": self.data["panel"],
             "apps": self.data["apps"],
             "tiles": self.data["tiles"],
+            "cds": {"enabled": self.data["cds"]["enabled"]},
             "display": {k: self.data["display"][k] for k in ("home_page", "clock_24h", "keyboard")},
             "moonraker": {"enabled": bool(self.app_of("printer")),
                           **{k: self.data["moonraker"][k] for k in

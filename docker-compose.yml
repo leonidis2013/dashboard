@@ -12,9 +12,16 @@ services:
     environment:
       - TZ=America/Chicago
       # - ADMIN_PASSWORD=change-me   # optional: preset the portal password on first start
+    # Lets the CD import use optical drives (block devices with major number 11) and nothing
+    # else. Unlike `devices:`, this works when the drive is plugged in later or not at all.
+    device_cgroup_rules:
+      - "b 11:* rmw"
+    stop_grace_period: 20s
     volumes:
       - dashboard-data:/data
+      - dashboard-music:/music          # imported CDs
       - /run/dashboard:/run/dashboard   # socket to the host helper (not data storage)
 
 volumes:
   dashboard-data:
+  dashboard-music:

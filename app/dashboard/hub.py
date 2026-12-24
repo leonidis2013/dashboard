@@ -19,6 +19,7 @@ class Hub:
             "ha": {},
             "weather": {},
             "health": {},
+            "cds": {},
             "idle_seconds": 0,
         }
         self.listeners: list[Callable[[str, Any], None]] = []

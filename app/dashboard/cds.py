@@ -1,0 +1,705 @@
+"""CD import: put a disc in, get a named, tagged album with its cover, copied to a shared folder.
+
+Two background threads: one watches the drive and rips, the other copies finished albums to
+the SMB folder. The music and its index live in the dashboard-music named volume:
+
+  /music/<Artist>/<Album (Year)>/01 - Title.flac + cover.jpg
+  /music/.dashboard/index.json      what has been imported, and what still needs a look
+  /music/.dashboard/work/<id>/      discs being ripped or waiting for a name
+  /music/.dashboard/covers/<id>     cover pictures for the panel and the portal
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import unicodedata
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import cddrive, cdmeta
+from .config import config
+from .hub import hub, loop_ref
+
+log = logging.getLogger("dashboard.cds")
+MUSIC = Path(os.environ.get("DASHBOARD_MUSIC", "/music"))
+HOME = MUSIC / ".dashboard"
+INDEX, WORK, COVERS = HOME / "index.json", HOME / "work", HOME / "covers"
+NEED_FREE = 1_500_000_000  # room for one disc: the raw track being read plus the finished album
+
+
+class Problem(Exception):
+    """Something to tell the user."""
+
+
+# Names --------------------------------------------------------------------
+def safe(name: str, limit: int = 120) -> str:
+    """A file or folder name that works on Linux, macOS, Windows and SMB."""
+    s = unicodedata.normalize("NFC", str(name))
+    s = re.sub(r"\s*[:/\\|]\s*", " - ", s).replace('"', "'")
+    s = re.sub(r"[*?<>\x00-\x1f]", "", s)
+    s = re.sub(r"\s+", " ", s).strip(" .")
+    while len(s.encode()) > limit:
+        s = s[:-1].rstrip(" .")
+    if re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)", s, re.I):
+        s += "_"
+    return s or "Untitled"
+
+
+def folder_name(meta: dict) -> str:
+    return f"{safe(meta['artist'])}/{safe(meta['album'])}" + (f" ({meta['year']})" if meta["year"] else "")
+
+
+def file_name(meta: dict, pos: int) -> str:
+    n = f"{pos:02d}"
+    if meta["discs"] > 1:
+        n = f"{meta['disc']}-{n}"
+    return f"{n} - {safe(meta['tracks'][pos - 1]['title'])}.flac"
+
+
+def blank_meta(count: int) -> dict:
+    return {"artist": "Unknown Artist", "album": "Unknown Album " + time.strftime("%Y-%m-%d %H.%M"),
+            "year": "", "disc": 1, "discs": 1, "compilation": False, "mbid": "", "rgid": "",
+            "tracks": [{"title": f"Track {i}", "artist": "Unknown Artist"} for i in range(1, count + 1)]}
+
+
+def clean_meta(raw: dict, count: int) -> dict:
+    """Check album details that came from the browser."""
+    def text(v, what: str = "") -> str:
+        s = re.sub(r"\s+", " ", str(v or "")).strip()[:300]
+        if what and not s:
+            raise Problem(f"Enter {what}")
+        return s
+
+    def num(v) -> int:
+        try:
+            return min(99, max(1, int(v)))
+        except (TypeError, ValueError):
+            return 1
+
+    tracks = raw.get("tracks")
+    if not isinstance(tracks, list) or len(tracks) != count:
+        raise Problem(f"This disc has {count} tracks")
+    artist = text(raw.get("artist"), "an artist")
+    year = text(raw.get("year"))
+    if year and not re.fullmatch(r"\d{4}", year):
+        raise Problem("The year needs four digits")
+    disc = num(raw.get("disc"))
+    ids = {k: raw[k] if re.fullmatch(r"[0-9a-f-]{36}", str(raw.get(k) or "")) else "" for k in ("mbid", "rgid")}
+    return {"artist": artist, "album": text(raw.get("album"), "an album name"), "year": year,
+            "disc": disc, "discs": max(disc, num(raw.get("discs"))),
+            "compilation": bool(raw.get("compilation")), **ids,
+            "tracks": [{"title": text(t.get("title"), f"a name for track {i}"),
+                        "artist": text(t.get("artist")) or artist} for i, t in enumerate(tracks, 1)]}
+
+
+# FLAC ---------------------------------------------------------------------
+def _run(argv: list[str]) -> None:
+    p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    if p.returncode != 0:
+        raise OSError((p.stderr or p.stdout).strip()[-200:] or f"{argv[0]} failed")
+
+
+def encode(wav: Path, out: Path) -> None:
+    _run(["flac", "--silent", "--verify", "-5", "-f", "-o", str(out), str(wav)])
+    wav.unlink()
+
+
+def write_tags(path: Path, meta: dict, pos: int, discid: str, cover: Path | None) -> None:
+    t = meta["tracks"][pos - 1]
+    tags = {"TITLE": t["title"], "ARTIST": t["artist"], "ALBUM": meta["album"], "ALBUMARTIST": meta["artist"],
+            "TRACKNUMBER": pos, "TRACKTOTAL": len(meta["tracks"]), "DISCNUMBER": meta["disc"],
+            "DISCTOTAL": meta["discs"], "DATE": meta["year"], "COMPILATION": "1" if meta["compilation"] else "",
+            "MUSICBRAINZ_ALBUMID": meta["mbid"], "MUSICBRAINZ_RELEASEGROUPID": meta["rgid"],
+            "MUSICBRAINZ_DISCID": discid}
+    _run(["metaflac", "--no-utf8-convert", "--remove-all-tags",
+          *(f"--set-tag={k}={v}" for k, v in tags.items() if v not in ("", None)), str(path)])
+    _run(["metaflac", "--remove", "--block-type=PICTURE", str(path)])
+    if cover:
+        _run(["metaflac", f"--import-picture-from={cover}", str(path)])
+
+
+# The importer -------------------------------------------------------------
+class Importer:
+    def __init__(self) -> None:
+        self.lock = threading.RLock()     # guards the index and moving files around
+        self.entries: list[dict] = []
+        self.stop = threading.Event()
+        self.cancel = threading.Event()
+        self.wake_copy = threading.Event()
+        self.want: str | None = None      # what the user asked the drive to do
+        self.busy = False
+        self.disc: dict = {"state": "none"}
+        self.drive: dict = {"connected": False}
+        self.copying: dict | None = None
+        self.note = ""
+        self.rev = 0
+        self.threads: list[threading.Thread] = []
+
+    # settings
+    @property
+    def cfg(self) -> dict:
+        return config.data["cds"]
+
+    @property
+    def smb(self) -> dict:
+        return config.data["smb"]
+
+    # index
+    def load(self) -> None:
+        for d in (WORK, COVERS):
+            d.mkdir(parents=True, exist_ok=True)
+        for f in (".ndignore", ".nomedia"):  # keep music apps out of the unfinished files
+            (HOME / f).touch()
+        try:
+            self.entries = json.loads(INDEX.read_text())
+        except FileNotFoundError:
+            self.entries = []
+        except (OSError, ValueError) as e:
+            # Never start over on top of a damaged index: keep it for repair.
+            log.error("CD index unreadable: %s", e)
+            os.replace(INDEX, INDEX.with_name(f"index-damaged-{int(time.time())}.json"))
+            self.entries = []
+        keep = {e["id"] for e in self.entries if e["status"] == "review"}
+        for d in WORK.iterdir():  # rips cut short by a restart start again by themselves
+            if d.name not in keep:
+                shutil.rmtree(d, ignore_errors=True)
+
+    def save(self) -> None:
+        with self.lock:
+            tmp = INDEX.with_suffix(".tmp")
+            with tmp.open("w") as f:
+                json.dump(self.entries, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            tmp.replace(INDEX)
+            self.rev += 1
+        self.push()
+
+    def get(self, eid: str) -> dict:
+        e = next((e for e in self.entries if e["id"] == eid), None)
+        if not e:
+            raise Problem("That album isn't here any more")
+        return e
+
+    # state shown on the panel
+    def snapshot(self) -> dict:
+        with self.lock:
+            lib = [e for e in self.entries if e["status"] == "library"]
+            waiting = [e for e in lib if e["smb"]["state"] != "done"]
+            failed = [e for e in waiting if e["smb"]["state"] in ("error", "conflict")]
+            try:
+                free = shutil.disk_usage(MUSIC).free
+            except OSError:
+                free = None
+            return {"drive": self.drive, "disc": self.disc, "rev": self.rev,
+                    "review": len(self.entries) - len(lib), "albums": len(lib), "free_mb": free and free // 10**6,
+                    "smb": {"enabled": bool(self.smb["enabled"]), "waiting": len(waiting), "failed": len(failed),
+                            "copying": self.copying, "error": failed[0]["smb"].get("error", "") if failed else ""}}
+
+    def push(self) -> None:
+        loop = loop_ref.get("main")
+        if loop and not loop.is_closed():
+            asyncio.run_coroutine_threadsafe(hub.set("cds", self.snapshot()), loop)
+
+    def alert(self, title: str, message: str = "", level: str = "info", timeout: int = 0) -> None:
+        loop = loop_ref.get("main")
+        if loop and not loop.is_closed():
+            asyncio.run_coroutine_threadsafe(hub.alert(title, message, level, timeout), loop)
+
+    def set_disc(self, **kw) -> None:
+        self.disc = kw
+        self.push()
+
+    def patch_disc(self, **kw) -> None:
+        self.disc = {**self.disc, **kw}
+        self.push()
+
+    # Drive thread -----------------------------------------------------------
+    def drive_loop(self) -> None:
+        handled = False  # this disc has been dealt with; wait for the next one
+        while not self.stop.is_set():
+            try:
+                handled = self.drive_step(handled)
+            except Exception as e:
+                log.exception("CD drive")
+                self.busy = False
+                self.set_disc(state="error", message=str(e) or type(e).__name__)
+                handled = True
+            self.stop.wait(2)
+
+    def drive_step(self, handled: bool) -> bool:
+        if not self.cfg["enabled"]:
+            self.drive = {"connected": False}
+            if self.disc["state"] != "none":
+                self.set_disc(state="none")
+            return False
+        dev = cddrive.find()
+        drive = {"connected": bool(dev), "model": cddrive.model(dev) if dev else ""}
+        if drive != self.drive:
+            self.drive = drive
+            self.push()
+        st = cddrive.status(dev) if dev else "gone"
+        want, self.want = self.want, None
+        if st != "disc":
+            if st == "gone" or st in ("empty", "open"):
+                if self.disc["state"] != "none":
+                    self.set_disc(state="none")
+                if want == "eject" and dev:
+                    cddrive.eject(dev)
+                return False
+            return handled  # spinning up
+        if want == "eject":
+            cddrive.eject(dev)
+            return True
+        if handled and want != "start":
+            return True
+        self.set_disc(state="reading")
+        try:
+            toc = cddrive.read_toc(dev)
+        except OSError as e:
+            self.set_disc(state="error", message=f"Can't read this disc ({e.strerror or e})")
+            return True
+        if not toc.audio:
+            self.set_disc(state="notaudio", message="This isn't a music CD")
+            return True
+        old = next((e for e in self.entries if e["discid"] == toc.discid), None)
+        info = {"tracks": len(toc.audio), "minutes": sum(map(toc.seconds, toc.audio)) // 60}
+        if old and want != "start":
+            m = old["meta"]
+            self.set_disc(state="known", artist=m["artist"], album=m["album"], cover=old["id"] if old["cover"] else "",
+                          review=old["status"] == "review", **info)
+            return True
+        if not self.cfg["auto_import"] and want != "start":
+            self.set_disc(state="ready", **info)
+            return True
+        self.rip(dev, toc, info)
+        return True
+
+    def rip(self, dev: str, toc: cddrive.Toc, info: dict) -> None:
+        if shutil.disk_usage(MUSIC).free < NEED_FREE:
+            self.set_disc(state="error", message="Not enough free space on the panel to import a disc", **info)
+            self.alert("Storage is full", "Free up space before importing more CDs.", "error")
+            return
+        eid = uuid.uuid4().hex[:12]
+        work = WORK / eid
+        work.mkdir(parents=True)
+        self.cancel.clear()
+        self.busy = True
+        found: dict = {"sure": False, "candidates": [], "error": ""}
+        seconds = [toc.seconds(n) for n in toc.audio]
+        self.set_disc(state="ripping", track=1, percent=0, eta=None, skips=0, **info)
+
+        def identify() -> None:
+            self.identify(found, toc.discid, toc.query, seconds)
+            if found["candidates"]:
+                c = found["candidates"][0]
+                if self.busy:
+                    self.patch_disc(artist=c["artist"], album=c["album"], mbid=c["mbid"], sure=found["sure"])
+
+        namer = threading.Thread(target=identify, daemon=True)
+        namer.start()
+        total = sum(map(toc.sectors, toc.audio)) or 1
+        done, t0, shown = 0, time.monotonic(), [0.0]
+        bad: dict[str, str] = {}
+        files: dict[str, str] = {}
+        encoders = ThreadPoolExecutor(1)
+        jobs = {}
+        try:
+            for pos, n in enumerate(toc.audio, 1):
+                sectors = toc.sectors(n)
+                wav = work / f"{pos:02d}.wav"
+
+                def progress(part: float, pos=pos, sectors=sectors, before=done) -> None:
+                    now = time.monotonic()
+                    if now - shown[0] < 1:
+                        return
+                    shown[0] = now
+                    frac = (before + part * sectors) / total
+                    self.patch_disc(track=pos, percent=round(frac * 100),
+                                    eta=round((now - t0) / frac - (now - t0)) if frac > 0.02 else None,
+                                    skips=len(bad))
+
+                r = cddrive.rip_track(dev, n, sectors, wav, self.cancel, progress)
+                if r["ok"]:
+                    if r["skips"]:
+                        bad[str(pos)] = "may have a click or gap (scratched)"
+                    files[str(pos)] = f"{pos:02d}.flac"
+                    jobs[pos] = encoders.submit(encode, wav, work / f"{pos:02d}.flac")
+                else:
+                    wav.unlink(missing_ok=True)
+                    bad[str(pos)] = f"missing: {r['error']}"
+                done += sectors
+            self.patch_disc(state="finishing", percent=100, eta=0)
+            for pos, job in jobs.items():
+                job.result()
+            namer.join(180)
+        except cddrive.Cancelled:
+            self.drop_work(encoders, work)
+            self.set_disc(state="cancelled", **info)
+            return
+        except cddrive.DriveGone:
+            self.drop_work(encoders, work)
+            self.set_disc(state="none")
+            self.alert("CD drive disconnected", "The import stopped. Plug it back in to start again.", "error")
+            return
+        except BaseException:
+            self.drop_work(encoders, work)
+            raise
+        finally:
+            encoders.shutdown(wait=False)
+            self.busy = False
+        if not files:
+            shutil.rmtree(work, ignore_errors=True)
+            self.set_disc(state="error", message="None of the tracks could be read: " + next(iter(bad.values())), **info)
+            self.alert("Couldn't read that CD", "Clean the disc and try again.", "error")
+            return
+        self.finish(dev, toc, eid, seconds, found, files, bad, info)
+
+    @staticmethod
+    def drop_work(encoders: ThreadPoolExecutor, work: Path) -> None:
+        encoders.shutdown(wait=True, cancel_futures=True)
+        shutil.rmtree(work, ignore_errors=True)
+
+    def identify(self, found: dict, discid: str, toc_query: str, seconds: list[int]) -> None:
+        try:
+            found.update(cdmeta.lookup(discid, toc_query, seconds, self.cfg["country"]), error="")
+        except Exception as e:
+            log.warning("CD lookup: %s", e)
+            found["error"] = "Couldn't reach MusicBrainz to look up the name"
+
+    def finish(self, dev, toc, eid, seconds, found, files, bad, info) -> None:
+        missing = [p for p, why in bad.items() if why.startswith("missing")]
+        cands = found["candidates"]
+        if found["error"]:
+            reason = found["error"]
+        elif not cands:
+            reason = "MusicBrainz doesn't know this disc"
+        elif not found["sure"]:
+            reason = "More than one album matches"
+        elif missing:
+            reason = f"{len(missing)} track{'s' * (len(missing) > 1)} couldn't be read"
+        else:
+            reason = ""
+        entry = {"id": eid, "status": "review", "reason": reason, "discid": toc.discid, "toc": toc.query,
+                 "seconds": seconds, "meta": cands[0] if cands else blank_meta(len(seconds)), "candidates": cands,
+                 "bad": bad, "files": files, "folder": "", "cover": "", "local": True, "added": int(time.time()),
+                 "smb": {"state": "pending", "files": []}}
+        with self.lock:
+            self.entries.append(entry)
+            self.save()
+        if cands:
+            self.fetch_cover(entry, cands[0])
+        m = entry["meta"]
+        if not reason:
+            try:
+                self.file_album(eid, m)
+            except (OSError, Problem) as e:
+                with self.lock:
+                    entry["reason"] = reason = f"Couldn't file it: {e}"
+                    self.save()
+        self.set_disc(state="review" if reason else "done", artist=m["artist"], album=m["album"],
+                      cover=eid if entry["cover"] else "", message=reason, bad=len(bad), **info)
+        ejected = self.cfg["eject"] and cddrive.eject(dev)
+        nxt = " Ready for the next disc." if ejected else ""
+        if reason:
+            self.alert("CD needs a name" if not missing else "CD needs a look", f"{reason}.{nxt}", "warn", 20)
+        else:
+            extra = f" {len(bad)} track{'s' * (len(bad) > 1)} may have a click." if bad else ""
+            self.alert(m["album"], f"{m['artist']} — imported.{extra}{nxt}", "warn" if bad else "success", 12)
+
+    # Covers -------------------------------------------------------------------
+    def fetch_cover(self, entry: dict, meta: dict) -> None:
+        try:
+            data = cdmeta.cover(meta)
+        except Exception as e:
+            log.warning("CD cover: %s", e)
+            return
+        if data:
+            self.store_cover(entry, data)
+
+    def store_cover(self, entry: dict, data: bytes) -> None:
+        kind = cdmeta.image_type(data)
+        if not kind:
+            raise Problem("Use a JPEG or PNG picture")
+        if len(data) > cdmeta.MAX_COVER:
+            raise Problem("That picture is too big (15 MB at most)")
+        name = entry["id"] + (".png" if kind.endswith("png") else ".jpg")
+        with self.lock:
+            tmp = COVERS / (name + ".tmp")
+            tmp.write_bytes(data)
+            if entry["cover"] and entry["cover"] != name:
+                (COVERS / entry["cover"]).unlink(missing_ok=True)
+            tmp.replace(COVERS / name)
+            entry["cover"] = name
+            self.save()
+
+    # Filing -------------------------------------------------------------------
+    def paths(self, entry: dict) -> dict[str, Path]:
+        base = WORK / entry["id"] if entry["status"] == "review" else MUSIC / entry["folder"]
+        return {pos: base / name for pos, name in entry["files"].items()}
+
+    def file_album(self, eid: str, meta: dict) -> None:
+        """Tag the tracks and move them to Artist/Album (Year). Also used for later edits."""
+        with self.lock:
+            entry = self.get(eid)
+            if not entry["local"]:
+                raise Problem("The panel no longer has these files; edit them in the shared folder")
+            have = self.paths(entry)
+            lost = [p.name for p in have.values() if not p.exists()]
+            if lost:
+                raise Problem(f"{lost[0]} is missing on the panel")
+            cover = COVERS / entry["cover"] if entry["cover"] else None
+            for pos, path in have.items():
+                write_tags(path, meta, int(pos), entry["discid"], cover)
+
+            names = {pos: file_name(meta, int(pos)) for pos in have}
+            others = [e for e in self.entries if e is not entry and e["status"] == "library"]
+            mine = {p.resolve() for p in have.values()}
+            base, k = folder_name(meta), 1
+            while True:  # another copy of the same disc gets its own folder: "Album (Year) (2)"
+                folder = base if k == 1 else f"{base} ({k})"
+                taken = any(e["folder"].casefold() == folder.casefold() and e["meta"]["disc"] == meta["disc"]
+                            for e in others)
+                if not taken and not any((MUSIC / folder / n).exists() and (MUSIC / folder / n).resolve() not in mine
+                                         for n in names.values()):
+                    break
+                k += 1
+            old_folder = entry["folder"]
+            dest = MUSIC / folder
+            dest.mkdir(parents=True, exist_ok=True)
+            # Two steps, so renumbering or swapping titles can't overwrite one of our own tracks.
+            staged = {}
+            for pos, path in have.items():
+                staged[pos] = dest / f".{eid}-{pos}.flac"
+                path.rename(staged[pos])
+            for pos, path in staged.items():
+                path.rename(dest / names[pos])
+            if cover:
+                for ext in (".jpg", ".png"):
+                    if ext != cover.suffix:
+                        (dest / f"cover{ext}").unlink(missing_ok=True)
+                shutil.copyfile(cover, dest / f"cover{cover.suffix}")
+            entry.update(status="library", reason="", meta=meta, candidates=[], files=names, folder=folder)
+            entry["smb"].update(state="pending", error="", next=0)
+            entry["edit"] = entry.get("edit", 0) + 1
+            self.save()
+            shutil.rmtree(WORK / eid, ignore_errors=True)
+            if old_folder and old_folder != folder:
+                self.tidy(old_folder)
+        self.wake_copy.set()
+
+    def tidy(self, folder: str) -> None:
+        """Remove an album folder (and its artist folder) once no album uses it."""
+        if any(e["folder"] == folder and e["local"] and e["status"] == "library" for e in self.entries):
+            return
+        d = MUSIC / folder
+        for c in ("cover.jpg", "cover.png"):
+            (d / c).unlink(missing_ok=True)
+        for p in (d, d.parent):
+            try:
+                p.rmdir()
+            except OSError:
+                break
+
+    # Things people press --------------------------------------------------------
+    def command(self, what: str) -> None:
+        if what == "cancel":
+            self.cancel.set()
+            return
+        if self.busy:
+            raise Problem("Wait for this disc to finish, or cancel it first")
+        if not self.drive["connected"]:
+            raise Problem("No CD drive is connected")
+        self.want = what
+
+    def accept(self, eid: str, body: dict) -> None:
+        with self.lock:
+            entry = self.get(eid)
+            count = len(entry["seconds"])
+            if "candidate" in body:
+                try:
+                    pick = entry["candidates"][int(body["candidate"])]
+                except (IndexError, TypeError, ValueError) as e:
+                    raise Problem("Pick one of the albums") from e
+            elif "meta" in body:
+                pick = body["meta"]
+            else:
+                pick = entry["meta"]
+            meta = clean_meta(pick or {}, count)
+            new_art = meta["mbid"] and meta["mbid"] != entry["meta"].get("mbid")
+        if new_art and not body.get("keep_cover"):
+            self.fetch_cover(entry, meta)
+        self.file_album(eid, meta)
+
+    def retry_lookup(self, eid: str) -> None:
+        entry = self.get(eid)
+        found = {"sure": False, "candidates": [], "error": ""}
+        self.identify(found, entry["discid"], entry["toc"], entry["seconds"])
+        if found["error"]:
+            raise Problem(found["error"])
+        if not found["candidates"]:
+            raise Problem("MusicBrainz doesn't know this disc")
+        with self.lock:
+            entry["candidates"] = found["candidates"]
+            entry["meta"] = found["candidates"][0]
+            entry["reason"] = "Check the name"
+            self.save()
+        self.fetch_cover(entry, found["candidates"][0])
+
+    def search(self, eid: str, text: str) -> list[dict]:
+        entry = self.get(eid)
+        if not text.strip():
+            raise Problem("Type an artist and album, or the barcode number")
+        try:
+            return cdmeta.search(text[:200], entry["seconds"], self.cfg["country"])
+        except cdmeta.LookupFailed as e:
+            raise Problem("Couldn't reach MusicBrainz") from e
+
+    def set_cover(self, eid: str, data: bytes) -> None:
+        entry = self.get(eid)
+        if entry["status"] == "library" and not entry["local"]:
+            raise Problem("The panel no longer has these files; edit them in the shared folder")
+        self.store_cover(entry, data)
+        if entry["status"] == "library":
+            self.file_album(eid, entry["meta"])
+
+    def delete(self, eid: str) -> None:
+        """Remove an album from the panel. Copies on the shared folder are left alone."""
+        with self.lock:
+            entry = self.get(eid)
+            self.entries.remove(entry)
+            for p in self.paths(entry).values() if entry["local"] else ():
+                p.unlink(missing_ok=True)
+            shutil.rmtree(WORK / eid, ignore_errors=True)
+            if entry["cover"]:
+                (COVERS / entry["cover"]).unlink(missing_ok=True)
+            if entry["folder"]:
+                self.tidy(entry["folder"])
+            self.save()
+
+    # Shared folder thread ---------------------------------------------------------
+    def copy_again(self, everything: bool = False, replace: str = "") -> None:
+        with self.lock:
+            for e in self.entries:
+                s = e["smb"]
+                if e["id"] == replace:
+                    s.update(state="pending", replace=True, next=0)
+                elif everything and e["local"]:
+                    s.update(state="pending", next=0)
+                elif s["state"] == "error":
+                    s.update(state="pending", next=0)
+            self.save()
+        self.wake_copy.set()
+
+    def copy_loop(self) -> None:
+        while not self.stop.is_set():
+            self.wake_copy.wait(15)
+            self.wake_copy.clear()
+            while not self.stop.is_set() and self.smb["enabled"]:
+                with self.lock:
+                    now = time.time()
+                    entry = next((e for e in self.entries if e["status"] == "library" and e["local"]
+                                  and e["smb"]["state"] in ("pending", "error") and e["smb"].get("next", 0) <= now), None)
+                if not entry:
+                    break
+                try:
+                    self.copy_album(entry)
+                except Exception as e:
+                    log.exception("Shared folder copy")
+                    self.copy_failed(entry, "error", str(e))
+                self.copying = None
+                self.push()
+
+    def copy_failed(self, entry: dict, state: str, why: str) -> None:
+        with self.lock:
+            s = entry["smb"]
+            s["tries"] = s.get("tries", 0) + 1
+            s.update(state=state, error=why, next=time.time() + min(900, 30 * 2 ** min(s["tries"], 5)))
+            self.save()
+
+    def copy_album(self, entry: dict) -> None:
+        from . import smbcopy  # only needed when a shared folder is used
+        smb = entry["smb"]
+        with self.lock:
+            edit = entry.get("edit", 0)
+            folder, title = entry["folder"], entry["meta"]["album"]
+            todo = [MUSIC / folder / n for n in entry["files"].values()]
+            todo += [c for c in (MUSIC / folder / "cover.jpg", MUSIC / folder / "cover.png") if c.exists()]
+        at = self.smb["address"].strip()
+        if smb.get("at") != at:  # a new shared folder: nothing of ours is there yet
+            smb.update(at=at, files=[])
+        ours = {f.casefold() for f in smb["files"]}  # files this app put there; safe to replace
+        sent = []
+        try:
+            with smbcopy.Share(self.smb) as share:
+                for i, src in enumerate(todo, 1):
+                    self.copying = {"album": title, "file": i, "files": len(todo)}
+                    self.push()
+                    rel = f"{folder}/{src.name}"
+                    if src.stem == "cover" and rel.casefold() not in ours and share.size(rel) is not None:
+                        continue  # a picture is already there (another disc of the same set, or your own)
+                    share.put(src, rel, replace=bool(smb.get("replace")) or rel.casefold() in ours)
+                    sent.append(rel)
+                    with self.lock:
+                        if rel.casefold() not in {f.casefold() for f in smb["files"]}:
+                            smb["files"].append(rel)
+                            self.save()
+                    if self.stop.is_set():
+                        return
+                now = {f.casefold() for f in sent}
+                if entry.get("edit", 0) == edit:
+                    for old in [f for f in smb["files"] if f.casefold() not in now]:
+                        share.delete(old)  # the names from before an edit
+        except smbcopy.Conflict as e:
+            return self.copy_failed(entry, "conflict", f"A different file is already there: {e}")
+        except FileNotFoundError as e:
+            if entry.get("edit", 0) != edit:
+                return  # renamed while copying: it is still marked pending, so it goes again
+            return self.copy_failed(entry, "error", f"Missing file: {e.filename or e}")
+        except Exception as e:
+            return self.copy_failed(entry, "error", smbcopy.friendly(e))
+        with self.lock:
+            if entry not in self.entries or entry.get("edit", 0) != edit:
+                return
+            smb.update(state="done", error="", tries=0, replace=False, files=sent, copied=int(time.time()))
+            if not self.smb["keep_local"]:
+                for n in entry["files"].values():
+                    (MUSIC / folder / n).unlink(missing_ok=True)
+                entry["local"] = False
+                self.tidy(folder)
+            self.save()
+
+    # Start / stop -------------------------------------------------------------
+    def start(self, version: str) -> None:
+        cdmeta.agent["version"] = version
+        self.load()
+        self.push()
+        for fn in (self.drive_loop, self.copy_loop):
+            t = threading.Thread(target=fn, daemon=True, name=fn.__name__)
+            t.start()
+            self.threads.append(t)
+
+    def shutdown(self) -> None:
+        self.stop.set()
+        self.cancel.set()
+        self.wake_copy.set()
+        for t in self.threads:
+            t.join(5)
+
+    def listing(self) -> list[dict]:
+        hide = ("toc", "discid", "seconds")
+        with self.lock:
+            out = [{**{k: v for k, v in e.items() if k not in hide}, "count": len(e["seconds"]),
+                    "smb": {k: e["smb"].get(k) for k in ("state", "error")}} for e in reversed(self.entries)]
+            return json.loads(json.dumps(out))
+
+
+importer = Importer()

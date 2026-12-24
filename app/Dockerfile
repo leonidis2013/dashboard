@@ -12,6 +12,8 @@ RUN mkdir -p /out; \
     lic=$(find . -iname 'LICENSE*' -path '*plex*' | head -1); [ -n "$lic" ] && cp "$lic" /out/LICENSE.txt || true
 
 FROM python:3.12-slim
+# CD import: read discs, make FLAC files and tag them.
+RUN apt-get update && apt-get install -y --no-install-recommends cdparanoia flac && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY app/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
@@ -19,6 +21,6 @@ COPY app/dashboard ./dashboard
 COPY app/static ./static
 COPY --from=fonts /out ./static/fonts
 COPY VERSION ./VERSION
-ENV DASHBOARD_DATA=/data PYTHONUNBUFFERED=1
-VOLUME /data
+ENV DASHBOARD_DATA=/data DASHBOARD_MUSIC=/music PYTHONUNBUFFERED=1
+VOLUME ["/data", "/music"]
 CMD ["uvicorn", "dashboard.main:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers"]

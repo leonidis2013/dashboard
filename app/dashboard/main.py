@@ -9,11 +9,12 @@ from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, auth, cdp, ha_login, health, homeassistant, hostctl, idle, kb_agent, moonraker, weather
-from .config import config
+from . import actions, auth, cdp, cds, ha_login, health, homeassistant, hostctl, idle, kb_agent, moonraker, weather
+from .config import RESERVED_PAGES, config
 from .hub import hub, loop_ref
 from .mqtt_bridge import bridge
 
@@ -32,8 +33,13 @@ async def lifespan(_app: FastAPI):
              (moonraker.poll_loop, homeassistant.poll_loop, health.loop, idle.loop,
               ha_login.loop, weather.loop, kb_agent.loop)]
     bridge.restart()
+    try:
+        await run_in_threadpool(cds.importer.start, VERSION)
+    except OSError as e:  # e.g. no music storage: the rest of the panel must still work
+        logging.getLogger("dashboard.cds").error("CD import is off: %s", e)
     yield
     bridge.stop()
+    await run_in_threadpool(cds.importer.shutdown)
     for t in tasks:
         t.cancel()
 
@@ -201,6 +207,78 @@ async def set_page(body: dict):
     return {"ok": True}
 
 
+# CD import -----------------------------------------------------------------
+def _cd(fn, *args) -> dict:
+    try:
+        return {"ok": True, "result": fn(*args)}
+    except cds.Problem as e:
+        return {"ok": False, "error": str(e)}
+    except OSError as e:
+        return {"ok": False, "error": e.strerror or str(e)}
+
+
+@app.get("/api/cds", dependencies=[panel])
+def cds_list():
+    return {"state": cds.importer.snapshot(), "entries": cds.importer.listing()}
+
+
+@app.post("/api/cds/drive/{what}", dependencies=[panel])
+def cds_drive(what: str):
+    if what not in ("start", "cancel", "eject"):
+        raise HTTPException(404)
+    return _cd(cds.importer.command, what)
+
+
+@app.post("/api/cds/entry/{eid}/save", dependencies=[panel])
+def cds_save(eid: str, body: dict):
+    return _cd(cds.importer.accept, eid, body)
+
+
+@app.post("/api/cds/entry/{eid}/lookup", dependencies=[panel])
+def cds_lookup(eid: str):
+    return _cd(cds.importer.retry_lookup, eid)
+
+
+@app.post("/api/cds/entry/{eid}/search", dependencies=[panel])
+def cds_search(eid: str, body: dict):
+    return _cd(cds.importer.search, eid, str(body.get("text", "")))
+
+
+@app.post("/api/cds/entry/{eid}/delete", dependencies=[panel])
+def cds_delete(eid: str):
+    return _cd(cds.importer.delete, eid)
+
+
+@app.get("/api/cds/entry/{eid}/cover", dependencies=[panel])
+def cds_cover(eid: str):
+    e = next((e for e in cds.importer.entries if e["id"] == eid and e["cover"]), None)
+    path = cds.COVERS / e["cover"] if e else None
+    if not path or not path.exists():
+        raise HTTPException(404)
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
+@app.put("/api/cds/entry/{eid}/cover", dependencies=[admin])
+async def cds_set_cover(eid: str, request: Request):
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > cds.cdmeta.MAX_COVER:
+            raise HTTPException(413, "That picture is too big (15 MB at most)")
+    return await run_in_threadpool(_cd, cds.importer.set_cover, eid, bytes(data))
+
+
+@app.post("/api/cds/copy", dependencies=[admin])
+def cds_copy(body: dict):
+    return _cd(cds.importer.copy_again, bool(body.get("everything")), str(body.get("replace", "")))
+
+
+@app.post("/api/test/smb", dependencies=[admin])
+def test_smb():
+    from . import smbcopy
+    return smbcopy.test(config.data["smb"])
+
+
 # Auth --------------------------------------------------------------------
 @app.get("/api/auth/status")
 async def auth_status(request: Request):
@@ -253,6 +331,8 @@ async def _apply(new: dict) -> None:
     ha_login.reset()
     bridge.restart()
     asyncio.create_task(weather.refresh_now())
+    await run_in_threadpool(cds.importer.push)
+    cds.importer.wake_copy.set()
     await hub.config_changed()
     d = config.data["display"]
     if (d["rotation"], d["output"]) != (old_disp["rotation"], old_disp["output"]):
@@ -267,8 +347,8 @@ async def get_config():
 @app.put("/api/config", dependencies=[admin])
 async def put_config(body: dict):
     ids = [a.get("id") for a in body.get("apps", [])]
-    if len(ids) != len(set(ids)) or {"home", "settings"} & set(ids) or not all(ids):
-        raise HTTPException(400, "Every app needs a unique id ('home' and 'settings' are reserved)")
+    if len(ids) != len(set(ids)) or RESERVED_PAGES & set(ids) or not all(ids):
+        raise HTTPException(400, "Every app needs a unique id ('home', 'settings' and 'cds' are reserved)")
     for kind, label in (("printer", "printer"), ("homeassistant", "Home Assistant")):
         if sum(1 for a in body.get("apps", []) if a.get("type") == kind) > 1:
             raise HTTPException(400, f"Only one app can be the {label}")
