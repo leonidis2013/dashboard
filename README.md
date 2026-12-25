@@ -2,7 +2,7 @@
 
 A Raspberry Pi touch panel for the workshop. It shows a launcher with a nav rail, a printer status strip and an E-stop. Fluidd, Home Assistant and any other web apps open inside it, and everything is configured from a web portal.
 
-**Version 1.19.0**
+**Version 1.19.1**
 
 ## What you get
 
@@ -185,6 +185,7 @@ cd /opt/dashboard && sudo git fetch origin main && sudo git checkout -f -B main 
 | Taps land in the wrong place | rotation/output setting under Display |
 | Screen won't turn off | custom DDC command (see Screen notes) |
 | CDs icon stays gray | the USB drive isn't seen: check `ls /sys/block` for `sr0`, and its power |
+| Copying says the server refused something | press *Test* in the CDs tab: it names the folder and the step. On TrueNAS, give the user *Full Control* in the dataset's ACL and apply it recursively, so folders that already exist get it too |
 | CD drive drops out while importing | not enough USB power; use a powered hub |
 | Klipper "Timer too close" | make sure the panel is **not** running on the Voron's own Pi |
 

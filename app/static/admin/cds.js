@@ -442,8 +442,8 @@ const CDS = (() => {
     $('smb-test').disabled = true;
     try {
       const r = await post('/api/test/smb');
-      if (!r.ok) result('✕ ' + r.error, 'bad');
-      else result('✓ Connected, and files can be written.' + (cfg.smb.enabled ? '' : ' Tick “Copy finished albums to a shared folder” to start copying.'), 'ok');
+      if (!r.ok) result('✕ ' + r.error + (r.denied ? '. On the server, give this user full control of the shared folder and everything already inside it.' : ''), 'bad');
+      else result('✓ Connected. Creating, renaming, replacing, reading and deleting files all work.' + (cfg.smb.enabled ? '' : ' Tick “Copy finished albums to a shared folder” to start copying.'), 'ok');
     } catch (e) { result('✕ ' + e.message, 'bad'); }
     $('smb-test').disabled = false;
   };

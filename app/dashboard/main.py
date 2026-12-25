@@ -320,7 +320,7 @@ def cds_copy(body: dict):
 @app.post("/api/test/smb", dependencies=[admin])
 def test_smb():
     from . import smbcopy
-    return smbcopy.test(config.data["smb"])
+    return smbcopy.test(config.data["smb"], cds.importer.copy_folders())
 
 
 # Auth --------------------------------------------------------------------

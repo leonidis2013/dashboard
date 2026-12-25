@@ -991,6 +991,13 @@ class Importer:
             self.save()
         self.wake_copy.set()
 
+    def copy_folders(self) -> list[str]:
+        """Folders to try when testing the shared folder: failed albums first, then recent ones."""
+        with self.lock:
+            lib = [e for e in reversed(self.entries) if e["status"] == "library"]
+            lib.sort(key=lambda e: e["smb"]["state"] != "error")
+            return list(dict.fromkeys(e["folder"] for e in lib))[:6]
+
     def copy_on(self) -> None:
         if not (self.smb["server"] and self.smb["folder"]):
             raise Problem("Enter the shared folder in the admin portal's CDs tab first")
@@ -1206,7 +1213,8 @@ class Importer:
             folder, title = entry["folder"], entry["meta"]["album"]
             todo = [MUSIC / folder / n for n in entry["files"].values()]
             todo += [c for c in (MUSIC / folder / "cover.jpg", MUSIC / folder / "cover.png") if c.exists()]
-        sent = []
+        sent: list[str] = []
+        stuck: list[str] = []  # old files the server wouldn't let us remove
         meter, shown = Meter(), [0.0]
         total = sum(p.stat().st_size for p in todo if p.exists()) or 1
 
@@ -1254,7 +1262,11 @@ class Importer:
                                     heir["smb"].update(at=share.root, files=[])
                                 heir["smb"]["files"].append(old)
                                 continue
-                        share.delete(old)
+                        try:
+                            share.delete(old)
+                        except smbcopy.Denied as e:  # the album itself is there; don't copy it all again
+                            log.warning("Shared folder: %s", e)
+                            stuck.append(old)
         except smbcopy.Conflict as e:
             return self.copy_failed(entry, "conflict", f"A different file is already there: {e}")
         except FileNotFoundError as e:
@@ -1266,12 +1278,15 @@ class Importer:
         with self.lock:
             if entry not in self.entries or entry.get("edit", 0) != edit:
                 return
-            smb.update(state="done", error="", tries=0, replace=False, files=sent, copied=int(time.time()),
+            smb.update(state="done", error="", tries=0, replace=False, files=sent + stuck, copied=int(time.time()),
                        stats={"seconds": round(meter.elapsed, 1), "mb": round(meter.total / 1e6, 1),
                               "mbps": round(meter.total / 1e6 / max(0.1, meter.elapsed), 1)})
             if then_free and not self.smb["keep_local"]:
                 entry["todo"] = "free"  # deleted from the panel once it has been checked
             self.save()
+        if stuck:
+            self.alert("Old files left on the shared folder", f"“{title}” is copied, but the server wouldn't let the panel "
+                       f"delete {len(stuck)} old file{'s' * (len(stuck) > 1)}.", "warn", 30)
 
     # Start / stop -------------------------------------------------------------
     def start(self, version: str) -> None:
