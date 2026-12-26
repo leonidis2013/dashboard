@@ -334,7 +334,7 @@ async function refreshStatus() {
     <span>Kiosk browser</span><span>${dot(s.kiosk_browser)} ${s.launchers_connected} launcher(s) connected</span>
     <span>Showing</span><span>${esc(s.state.page)} · screen ${s.state.screen_on ? 'on' : 'off'} · idle ${s.state.idle_seconds}s</span>
     <span>Printer</span><span>${dot(p.online)} ${esc(p.online ? (p.klippy === 'ready' ? p.state : p.klippy) : 'offline' + (p.error ? ' — ' + p.error : ''))}</span>
-    <span>Home Assistant</span><span>${cfg.apps.some((a) => a.type === 'homeassistant') && cfg.homeassistant.token ? dot(s.state.ha.online) + (s.state.ha.online ? ' connected' : ' not reachable') : 'off'}</span>
+    <span>Home Assistant</span><span>${cfg.apps.some((a) => a.type === 'homeassistant') && cfg.homeassistant.token ? (s.state.ha.online === undefined ? ' checking…' : dot(s.state.ha.online) + (s.state.ha.online ? ' connected' : ' ' + esc(s.state.ha.error || 'not reachable'))) : 'off'}</span>
     <span>MQTT</span><span>${cfg.mqtt.enabled ? dot(s.mqtt) + (s.mqtt ? ' running' : ' stopped') : 'off'}</span>
     <span>CPU temp</span><span>${h.cpu_temp_c ?? '–'} °C${h.throttled && h.throttled !== '0x0' ? ` · <b style="color:var(--warn)">throttled ${esc(h.throttled)}</b>` : ''}</span>
     <span>Uptime</span><span>${h.uptime_seconds ? fmtUptime(h.uptime_seconds) : '–'}</span>`;

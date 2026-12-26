@@ -16,19 +16,30 @@ def _client() -> httpx.AsyncClient:
         headers={"Authorization": f"Bearer {ha['token']}"})
 
 
+def _why(e: Exception) -> str:
+    if isinstance(e, httpx.HTTPStatusError):
+        code = e.response.status_code
+        return "token rejected" if code in (401, 403) else f"error {code}"
+    if isinstance(e, httpx.TimeoutException):
+        return "timed out"
+    return "not reachable"
+
+
 async def poll_loop() -> None:
     while True:
         ha = config.data["homeassistant"]
         entities = [t["entity_id"] for t in config.data["tiles"] if t.get("entity_id")]
-        if not config.ha_url() or not ha["token"] or not entities:
+        if not config.ha_url() or not ha["token"]:
+            await hub.set("ha", {})
             await asyncio.sleep(5)
             continue
         states = {}
         try:
             async with _client() as c:
-                r = await c.get("/api/states")
+                # Without tiles there are no states to fetch: only check the connection.
+                r = await c.get("/api/states" if entities else "/api/")
                 r.raise_for_status()
-                for s in r.json():
+                for s in r.json() if entities else []:
                     if s["entity_id"] in entities:
                         a = s.get("attributes", {})
                         states[s["entity_id"]] = {
@@ -37,9 +48,13 @@ async def poll_loop() -> None:
                             "name": a.get("friendly_name", s["entity_id"]),
                         }
             await hub.set("ha", {"online": True, "states": states})
-        except Exception:
-            await hub.set("ha", {"online": False, "states": {}})
-        await asyncio.sleep(3)
+        except Exception as e:
+            await hub.set("ha", {"online": False, "states": {}, "error": _why(e)})
+        # Sleep in short steps so a newly added tile fills in quickly.
+        for _ in range(1 if entities else 10):
+            await asyncio.sleep(3)
+            if not entities and config.data["tiles"]:
+                break
 
 
 async def toggle(entity_id: str) -> dict:
